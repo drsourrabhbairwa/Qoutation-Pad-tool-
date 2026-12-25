@@ -1,0 +1,533 @@
+/* Amitek Quotation Pad — digital version of the printed pads.
+   Everything is saved in this browser (localStorage). No login and no server. */
+(function () {
+  'use strict';
+
+  const KEY_QUOTES = 'amk_qp_quotes_v1';
+  const KEY_SET = 'amk_qp_settings_v1';
+  const KEY_DRAFT = 'amk_qp_draft_v1';
+  const PAD = Object.fromEntries(window.PADS.map(p => [p.key, p]));
+  const PAD_SHORT = { designer: 'Designer Floors & Walls', industrial: 'Industrial Flooring', waterproofing: 'Waterproofing' };
+  const PAD_CODE = { designer: 'DFW', industrial: 'IND', waterproofing: 'WP' };
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+
+  /* ---------- storage ---------- */
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save. The phone storage may be full.'); return false; } };
+  let settings = Object.assign({ coordName: '', coordPhone: '', prefix: 'AMK/QP', seq: 1, gst: 18 }, load(KEY_SET, {}));
+  let quotes = load(KEY_QUOTES, []);
+  let q = null;            // the quotation on screen
+  let dirty = false;       // changed since last Save
+
+  /* ---------- numbers ---------- */
+  const num = v => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(/,/g, '')); return isFinite(n) ? n : null; };
+  const money = n => n == null ? '' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const short = n => n == null ? '' : n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+  /* Works out the auto values of one product row. A value the salesperson typed always wins. */
+  function calc(r) {
+    const cov = num(r.cov), perkg = num(r.perkg), lab = num(r.lab), qty = num(r.qty);
+    let mat = num(r.mat), matAuto = false;
+    if (mat == null && perkg != null && cov) { mat = perkg / cov; matAuto = true; }
+    let aps = num(r.aps), apsAuto = false;
+    if (aps == null && (mat != null || lab != null)) { aps = (mat || 0) + (lab || 0); apsAuto = true; }
+    const rate = r.unit === 'kg' ? perkg : aps;
+    let amt = num(r.amt), amtAuto = false;
+    if (amt == null && qty != null && rate != null) { amt = qty * rate; amtAuto = true; }
+    return { cov, perkg, mat, matAuto, lab, aps, apsAuto, qty, amt, amtAuto };
+  }
+  const isUsed = r => ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].some(k => num(r[k]) != null) || (r.custom && r.name.trim() !== '');
+  function totals() {
+    let sub = 0;
+    q.rows.forEach(r => { const c = calc(r); if (c.amt != null) sub += c.amt; });
+    const other = num(q.otherAmt); if (other != null) sub += other;
+    const gst = num(q.gst) == null ? 0 : num(q.gst);
+    const tax = sub * gst / 100;
+    return { sub, gst, tax, total: sub + tax };
+  }
+
+  /* Indian number words, e.g. 1,25,000.50 -> One Lakh Twenty Five Thousand Rupees and Fifty Paise Only */
+  function words(n) {
+    const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    const two = x => x < 20 ? a[x] : b[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : '');
+    const three = x => (x >= 100 ? a[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+    function conv(x) {
+      if (x === 0) return 'Zero';
+      const parts = []; const cr = Math.floor(x / 1e7); x %= 1e7; const la = Math.floor(x / 1e5); x %= 1e5; const th = Math.floor(x / 1e3); x %= 1e3;
+      if (cr) parts.push(conv(cr) + ' Crore'); if (la) parts.push(two(la) + ' Lakh'); if (th) parts.push(two(th) + ' Thousand'); if (x) parts.push(three(x));
+      return parts.join(' ');
+    }
+    const rs = Math.floor(n + 1e-6), ps = Math.round((n - rs) * 100);
+    return 'Rupees ' + conv(rs) + (ps ? ' and ' + two(ps) + ' Paise' : '') + ' Only';
+  }
+
+  /* ---------- quotation object ---------- */
+  function makeRows(padKey) {
+    const rows = [];
+    PAD[padKey].groups.forEach((g, gi) => g.items.forEach(it => rows.push(blankRow({ name: it.name, desc: it.desc, group: gi }))));
+    return rows;
+  }
+  function blankRow(o) { return Object.assign({ id: uid(), name: '', desc: '', group: 0, custom: false, cov: '', perkg: '', mat: '', lab: '', aps: '', qty: '', unit: 'sqft', amt: '' }, o); }
+  function nextNo(padKey) {
+    const d = new Date(); const ym = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0');
+    return `${settings.prefix}/${PAD_CODE[padKey]}/${ym}/${String(settings.seq).padStart(3, '0')}`;
+  }
+  function newQuote(padKey) {
+    return {
+      id: uid(), pad: padKey, no: nextNo(padKey), noAuto: true, date: today(), created: Date.now(), updated: Date.now(),
+      client: { name: '', phone: '', email: '', billing: '', gstin: '', arch: '', archPhone: '', address: '', status: [], type: [] },
+      rows: makeRows(padKey), otherDesc: '', otherAmt: '', gst: settings.gst,
+      delivery: '', remarks: '', sketch: '', terms: Object.assign({}, window.DEFAULT_TERMS),
+      coordName: settings.coordName, coordPhone: settings.coordPhone, showBack: false, showAll: false
+    };
+  }
+  function migrate(x) {
+    const base = newQuote(x.pad || 'designer');
+    const out = Object.assign(base, x);
+    out.client = Object.assign(base.client, x.client || {});
+    out.terms = Object.assign({}, window.DEFAULT_TERMS, x.terms || {});
+    out.rows = (x.rows || base.rows).map(r => blankRow(r));
+    return out;
+  }
+
+  /* ---------- theme ---------- */
+  function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function mixWhite(h, t) { const c = hexRgb(h); return 'rgb(' + c.map(v => Math.round(v * t + 255 * (1 - t))).join(',') + ')'; }
+  function themeVars(p) {
+    const [r, g, b] = hexRgb(p.accent);
+    return `--acc:${p.accent};--tint:${p.tint};--tint2:${mixWhite(p.tint, .5)};--accA:rgba(${r},${g},${b},.96);` +
+      `--grad:linear-gradient(90deg, rgb(${r},${g},${b}) 0%, rgba(${r},${g},${b},.94) 46%, rgba(${r},${g},${b},.72) 100%)`;
+  }
+  function applyTheme() {
+    const p = PAD[q.pad];
+    document.documentElement.style.cssText = themeVars(p);
+    document.querySelector('meta[name=theme-color]').setAttribute('content', p.accent);
+    document.querySelectorAll('#padTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.pad === q.pad));
+  }
+
+  /* ---------- form ---------- */
+  const field = (label, path, opt = {}) => {
+    const v = esc(get(path));
+    const ph = opt.ph ? ` placeholder="${esc(opt.ph)}"` : '';
+    const attrs = `data-path="${path}"${ph}${opt.mode ? ` inputmode="${opt.mode}"` : ''}${opt.type ? ` type="${opt.type}"` : ''}${opt.auto ? ` autocomplete="${opt.auto}"` : ''}`;
+    const input = opt.area ? `<textarea ${attrs} rows="${opt.rows || 3}">${v}</textarea>` : `<input ${attrs} value="${v}">`;
+    return `<div class="f${opt.full ? ' full' : ''}"><label>${label}</label>${input}${opt.help ? `<div class="help">${opt.help}</div>` : ''}</div>`;
+  };
+  function get(path) { return path.split('.').reduce((o, k) => o == null ? o : o[k], q); }
+  function set(path, val) { const ks = path.split('.'); const last = ks.pop(); const o = ks.reduce((o, k) => o[k], q); o[last] = val; }
+
+  function renderForm() {
+    const p = PAD[q.pad];
+    const chips = (path, opts) => `<div class="chips">${opts.map(o => `<label><input type="checkbox" data-multi="${path}" value="${esc(o)}"${get(path).includes(o) ? ' checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
+    let html = `
+    <div class="card"><h2>Quotation <small>${esc(PAD_SHORT[q.pad])}</small></h2>
+      <div class="grid2">
+        ${field('Quotation number', 'no', { help: 'Made automatically. You can change it.' })}
+        ${field('Date', 'date', { type: 'date' })}
+      </div></div>
+
+    <div class="card"><h2>Client details</h2>
+      <div class="grid2">
+        ${field('Client name', 'client.name', { auto: 'off' })}
+        ${field('Phone', 'client.phone', { mode: 'tel', type: 'tel', help: 'This number is used for WhatsApp.' })}
+        ${field('Email', 'client.email', { type: 'email' })}
+        ${field('Billing name', 'client.billing')}
+        ${field('GSTIN', 'client.gstin', { ph: 'Leave empty if not known' })}
+        ${field('Architect name', 'client.arch')}
+        ${field('Architect number', 'client.archPhone', { mode: 'tel', type: 'tel' })}
+        ${field('Site address', 'client.address', { area: true, rows: 2, full: true })}
+        <div class="f full"><label>Site status</label>${chips('client.status', ['Under construction (UCS)', 'Ready / existing site'])}</div>
+        <div class="f full"><label>Site type</label>${chips('client.type', ['Residential', 'Commercial', 'Industrial'])}</div>
+      </div></div>
+
+    <div class="card"><h2>Products and rates <small id="usedCount"></small></h2>
+      <div class="howto">Tap a product to fill its rates. <b>Per sq ft material cost</b> = per kg cost ÷ coverage. <b>Apply and supply cost</b> = material + labour.
+      <b>Amount</b> = quantity × rate. These fill by themselves; if you type your own number, your number is used.
+      Choose <b>kg</b> when the client buys material only, and <b>sq ft</b> for apply and supply.</div>
+      <div id="items"></div>
+      <button class="addrow" id="addRow">+ Add another product</button>
+      <div class="grid2" style="margin-top:12px">
+        ${field('Other expenses (detail)', 'otherDesc', { ph: 'For example: transport, scaffolding' })}
+        ${field('Other expenses amount ₹', 'otherAmt', { mode: 'decimal' })}
+        ${field('GST %', 'gst', { mode: 'decimal' })}
+      </div>
+      ${p.note ? `<div class="howto" style="margin:12px 0 0">${esc(p.note)}</div>` : ''}
+    </div>
+
+    <div class="card"><h2>Total</h2><div class="sum" id="sum"></div></div>
+
+    <div class="card"><h2>Terms and notes</h2>
+      <div class="grid2">
+        ${field('Delivery schedule', 'delivery', { full: true, ph: 'For example: within 7 days of advance' })}
+        ${field('Remarks for the client', 'remarks', { area: true, full: true, ph: 'Shade, thickness, site condition, anything special' })}
+        ${field('Payment terms', 'terms.payment', { area: true, rows: 2, full: true })}
+        ${field('Freight', 'terms.freight', { area: true, rows: 2, full: true })}
+        ${field('Additional work', 'terms.additional', { area: true, rows: 2, full: true })}
+        ${field('Pricing', 'terms.pricing', { area: true, rows: 3, full: true })}
+        ${field('Quantity', 'terms.quantity', { area: true, rows: 2, full: true })}
+        ${field('Application and scope', 'terms.scope', { area: true, rows: 4, full: true })}
+      </div>
+      <div style="margin-top:10px"><button class="btn ghost small" id="resetTerms">Use standard terms again</button></div>
+    </div>
+
+    <div class="card"><h2>Business coordinator</h2>
+      <div class="grid2">
+        ${field('Name', 'coordName')}
+        ${field('Number', 'coordPhone', { mode: 'tel', type: 'tel' })}
+      </div>
+      <div class="help" style="font-size:12px;color:var(--ink2);margin-top:8px">Save your name once in Settings, and it fills by itself in every new quotation.</div>
+    </div>
+
+    <div class="card"><h2>Back page</h2>
+      ${field('Site measurement and sketch notes', 'sketch', { area: true, rows: 5, ph: 'Room sizes, area in sq ft, site notes. This prints in the sketch box on the back page.' })}
+      <div class="help" style="font-size:12px;color:var(--ink2);margin-top:8px">Tick <b>Add back page</b> in the preview to add the company and product range page.</div>
+    </div>`;
+    $('#form').innerHTML = html;
+    renderItems();
+    renderSum();
+  }
+
+  function renderItems(openId) {
+    const p = PAD[q.pad];
+    let html = '', n = 0, lastGroup = -1;
+    q.rows.forEach((r, i) => {
+      if (!r.custom && p.groups.length > 1 && r.group !== lastGroup) { html += `<div class="grp-h">${esc(p.groups[r.group].name)}</div>`; lastGroup = r.group; }
+      if (r.custom && lastGroup !== 'c') { html += `<div class="grp-h">Other products</div>`; lastGroup = 'c'; }
+      n++;
+      html += itemHTML(r, n, r.id === openId);
+    });
+    $('#items').innerHTML = html;
+    updateUsed();
+  }
+  function itemHTML(r, n, open) {
+    const c = calc(r);
+    const numF = (label, k, auto, ph) => `<div class="f"><label>${label}</label><input data-row="${r.id}" data-k="${k}" inputmode="decimal" value="${esc(r[k])}" placeholder="${auto != null ? esc(short(auto)) + ' (auto)' : (ph || '')}"></div>`;
+    return `<div class="item${isUsed(r) ? ' used' : ''}${open ? ' open' : ''}" data-id="${r.id}">
+      <button class="item-h" data-toggle="${r.id}" type="button"><span class="no">${n}</span>
+        <span class="nm"><b>${esc(r.name || 'New product')}</b><small>${esc(r.desc || ' ')}</small></span>
+        <span class="amt" data-amt="${r.id}">${c.amt != null ? '₹ ' + money(c.amt) : ''}</span><span class="chev">▾</span></button>
+      <div class="item-b">
+        ${r.custom ? `<div class="grid2" style="margin-top:8px">
+          <div class="f full"><label>Product name</label><input data-row="${r.id}" data-k="name" value="${esc(r.name)}"></div>
+          <div class="f full"><label>Description</label><input data-row="${r.id}" data-k="desc" value="${esc(r.desc)}"></div></div>` : ''}
+        <div class="nums">
+          ${numF('Coverage sq ft / kg', 'cov')}
+          ${numF('Per kg cost ₹', 'perkg')}
+          ${numF('Material / sq ft ₹', 'mat', c.matAuto ? c.mat : null)}
+          ${numF('Labour / sq ft ₹', 'lab')}
+          ${numF('Apply + supply / sq ft ₹', 'aps', c.apsAuto ? c.aps : null)}
+          <div class="f"><label>Quantity</label><div class="qty"><input data-row="${r.id}" data-k="qty" inputmode="decimal" value="${esc(r.qty)}">
+            <select data-row="${r.id}" data-k="unit"><option value="sqft"${r.unit === 'sqft' ? ' selected' : ''}>sq ft</option><option value="kg"${r.unit === 'kg' ? ' selected' : ''}>kg</option></select></div></div>
+          ${numF('Amount ₹', 'amt', c.amtAuto ? c.amt : null)}
+        </div>
+        <div class="row-act"><span>${r.unit === 'kg' ? 'Amount uses the per kg cost.' : 'Amount uses the apply and supply cost.'}</span>
+          <span><button class="btn ghost small" data-clear="${r.id}" type="button">Clear</button>${r.custom ? ` <button class="btn danger small" data-del="${r.id}" type="button">Remove</button>` : ''}</span></div>
+      </div></div>`;
+  }
+  function refreshItem(id, focusKey) {
+    const r = q.rows.find(x => x.id === id); if (!r) return;
+    const el = document.querySelector(`.item[data-id="${id}"]`); if (!el) return;
+    const c = calc(r);
+    el.classList.toggle('used', isUsed(r));
+    el.querySelector(`[data-amt="${id}"]`).textContent = c.amt != null ? '₹ ' + money(c.amt) : '';
+    const ph = (k, auto, isAuto) => { const inp = el.querySelector(`input[data-k="${k}"]`); if (inp) inp.placeholder = isAuto && auto != null ? short(auto) + ' (auto)' : ''; };
+    ph('mat', c.mat, c.matAuto); ph('aps', c.aps, c.apsAuto); ph('amt', c.amt, c.amtAuto);
+    el.querySelector('.row-act span').textContent = r.unit === 'kg' ? 'Amount uses the per kg cost.' : 'Amount uses the apply and supply cost.';
+    if (r.custom) { el.querySelector('.nm b').textContent = r.name || 'New product'; el.querySelector('.nm small').textContent = r.desc || ' '; }
+  }
+  function updateUsed() { const u = q.rows.filter(isUsed).length; const el = $('#usedCount'); if (el) el.textContent = u ? `${u} product${u > 1 ? 's' : ''} filled` : 'none filled yet'; }
+  function renderSum() {
+    const t = totals();
+    $('#sum').innerHTML = `<div>Total without tax</div><div>₹ ${money(t.sub)}</div><div>Add tax ${short(t.gst)}%</div><div>₹ ${money(t.tax)}</div>
+      <div class="big">Total with tax</div><div class="big">₹ ${money(t.total)}</div><div class="words">${t.total ? esc(words(t.total)) : ''}</div>`;
+    $('#dockTotal').textContent = '₹ ' + money(t.total);
+  }
+
+  /* ---------- A4 sheet ---------- */
+  function sheetHTML() {
+    const p = PAD[q.pad], C = window.COMPANY, cl = q.client, t = totals();
+    const tex = `assets/${p.tex}.jpg`;
+    const tick = (arr, v) => `<i class="${arr.includes(v) ? 'on' : ''}"></i>${esc(v)}`;
+    const dt = q.date ? q.date.split('-').reverse().join('-') : '';
+    const head = `<div class="band" style="background-image:url(${tex});background-position:${p.pos}"><div class="in">
+        <div><img class="logo" src="assets/logo-white.png" alt="AMITEK"><div class="div">${esc(p.division)}</div><div class="tag">${esc(p.tag)}</div></div>
+        <div class="q"><b>QUOTATION</b><span>${esc(p.title)}</span></div></div></div>
+      <div class="contact"><div style="white-space:nowrap">${esc(C.address)}<br>Phone: ${esc(C.phones)}<br>Email: ${esc(C.emails)} · Web: ${esc(C.webs)}</div>
+        <div class="meta"><div>No.<em>${esc(q.no)}</em></div><div>Date<em>${esc(dt)}</em></div></div></div>`;
+    const foot = `<div class="foot" style="background-image:url(${tex})"><div class="in"><b>${esc(C.footer)}</b><span>24/7 helpline: <b>${esc(C.helpline)}</b></span></div></div>`;
+    const client = `<div class="box"><table class="cl">
+      <colgroup><col style="width:24mm"><col style="width:56mm"><col style="width:16mm"><col style="width:18mm"><col style="width:26mm"><col style="width:13mm"><col></colgroup>
+      <tr><td class="sec" colspan="7">CLIENT DETAILS</td></tr>
+      <tr><td class="lbl">Client name</td><td class="v">${esc(cl.name)}</td><td class="lbl">Phone</td><td class="v" colspan="2">${esc(cl.phone)}</td><td class="lbl">Email</td><td class="v">${esc(cl.email)}</td></tr>
+      <tr><td class="lbl">Billing name</td><td class="v" colspan="2">${esc(cl.billing)}</td><td class="lbl" colspan="2">GSTIN</td><td class="v" colspan="2">${esc(cl.gstin)}</td></tr>
+      <tr><td class="lbl">Architect name</td><td class="v" colspan="2">${esc(cl.arch)}</td><td class="lbl" colspan="2">Architect number</td><td class="v" colspan="2">${esc(cl.archPhone)}</td></tr>
+      <tr><td class="lbl">Site address</td><td class="v" colspan="6">${esc(cl.address)}</td></tr>
+      <tr><td class="lbl">Site status</td><td colspan="2" class="chk">${tick(cl.status, 'Under construction (UCS)')}${tick(cl.status, 'Ready / existing site')}</td>
+        <td class="lbl">Site type</td><td colspan="3" class="chk">${tick(cl.type, 'Residential')}${tick(cl.type, 'Commercial')}${tick(cl.type, 'Industrial')}</td></tr></table></div>`;
+
+    // product rows: only filled rows, unless "show all" is on
+    const show = q.rows.filter(r => q.showAll || isUsed(r));
+    let body = '', n = 0, lastGroup = -1;
+    show.forEach(r => {
+      if (!r.custom && p.groups.length > 1 && r.group !== lastGroup) { body += `<tr class="grp"><td colspan="9">${esc(p.groups[r.group].name)}</td></tr>`; lastGroup = r.group; }
+      const c = calc(r); n++;
+      const cell = (v, extra) => `<td class="r${extra || ''}">${v == null ? '' : money(v)}</td>`;
+      body += `<tr><td class="n">${n}</td><td class="p"><b>${esc(r.name)}</b>${r.desc ? `<small>${esc(r.desc)}</small>` : ''}</td>
+        <td class="r">${c.cov == null ? '' : short(c.cov)}</td>${cell(c.perkg)}${cell(c.mat)}${cell(c.lab)}${cell(c.aps)}
+        <td class="r">${c.qty == null ? '' : short(c.qty) + `<u>${r.unit === 'kg' ? 'kg' : 'sq ft'}</u>`}</td>${cell(c.amt, ' a')}</tr>`;
+    });
+    if (!show.length) body += `<tr><td class="n">1</td><td class="p" colspan="8" style="color:#8C99A6">Fill a product in the form to see it here.</td></tr>`;
+    if (q.otherDesc || num(q.otherAmt) != null) {
+      n++; body += `<tr><td class="n">${n}</td><td class="p"><b>Other expenses</b>${q.otherDesc ? `<small>${esc(q.otherDesc)}</small>` : ''}</td><td></td><td></td><td></td><td></td><td></td><td></td><td class="r a">${money(num(q.otherAmt))}</td></tr>`;
+    }
+    const prod = `<div class="box"><table class="prod">
+      <colgroup><col style="width:8mm"><col><col style="width:14mm"><col style="width:15mm"><col style="width:15mm"><col style="width:15mm"><col style="width:16mm"><col style="width:16mm"><col style="width:21mm"></colgroup>
+      <tr><th>S. No.</th><th>Product name and description</th><th>Coverage sq ft per kg</th><th>Per kg cost ₹</th><th>Per sq ft material cost ₹</th><th>Per sq ft labour cost ₹</th><th>Apply and supply cost per sq ft ₹</th><th>Quantity kg / sq ft</th><th>Amount ₹</th></tr>
+      ${body}
+      <tr class="tot"><td colspan="6">Total without tax</td><td class="r" colspan="3">₹ ${money(t.sub)}</td></tr>
+      <tr class="tot"><td colspan="6">Add tax ${short(t.gst)}%</td><td class="r" colspan="3">₹ ${money(t.tax)}</td></tr>
+      <tr class="tot big"><td colspan="6">Total with tax</td><td class="r" colspan="3">₹ ${money(t.total)}</td></tr></table></div>`;
+    const wordsLine = t.total ? `<div class="inwords"><b>In words:</b> ${esc(words(t.total))}</div>` : '';
+    const note = p.note ? `<div class="note">${esc(p.note)}</div>` : '';
+    const remarks = q.remarks.trim() ? `<div class="remarks"><b>Remarks: </b>${esc(q.remarks)}</div>` : '';
+    const T = q.terms;
+    const terms = `<div class="box"><table class="terms"><colgroup><col style="width:25mm"><col><col style="width:24mm"><col style="width:58mm"></colgroup>
+      <tr><td class="sec" colspan="4">TERMS AND CONDITIONS</td></tr>
+      <tr><td class="k">Payment terms</td><td>${esc(T.payment)}</td><td class="k">Delivery schedule</td><td><b>${esc(q.delivery)}</b></td></tr>
+      <tr><td class="k">Freight</td><td>${esc(T.freight)}</td><td class="k">Additional work</td><td>${esc(T.additional)}</td></tr>
+      <tr><td class="k">Pricing</td><td colspan="3">${esc(T.pricing)}</td></tr>
+      <tr><td class="k">Quantity</td><td colspan="3">${esc(T.quantity)}</td></tr>
+      <tr><td class="k">Application and scope</td><td colspan="3">${esc(T.scope)}</td></tr></table></div>`;
+    const B = C.bank;
+    const bill = `<div class="box"><table class="bill"><colgroup><col style="width:22mm"><col style="width:42mm"><col style="width:18mm"><col><col style="width:16mm"><col style="width:36mm"></colgroup>
+      <tr><td class="sec" colspan="6">BILLING AND PAYMENT</td></tr>
+      <tr><td colspan="6">Billing will be done from <b>${esc(B.billingCo)}</b>, the sister concern of Amitek.</td></tr>
+      <tr><td class="k">GSTIN</td><td class="big">${B.gstin}</td><td class="k">A/C No.</td><td class="big">${B.acno}</td><td class="k">IFSC</td><td class="big">${B.ifsc}</td></tr>
+      <tr><td class="k">Bank</td><td>${esc(B.bank)}</td><td class="k">Branch</td><td>${esc(B.branch)}</td><td class="k">Type</td><td>${esc(B.type)}</td></tr>
+      <tr><td class="k">A/C holder</td><td><b>${esc(B.holder)}</b></td><td class="k">Address</td><td colspan="3">${esc(C.address)}</td></tr>
+      <tr><td colspan="6"><b>Note: All payments must be made to ${esc(B.billingCo)}</b></td></tr></table></div>`;
+    const sign = `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Business Coordinator</b><div>Name:<em>${esc(q.coordName)}</em></div><div>Number:<em>${esc(q.coordPhone)}</em></div></div>
+      <div class="line">Business Coordinator<small>Signature</small></div><div class="line">Client acceptance<small>Stamp and signature</small></div></div>`;
+    let out = `<section class="page"><div class="wm" style="background-image:url(${tex})"></div>${head}<div class="body">${client}${prod}${wordsLine}${note}${remarks}${terms}${bill}${sign}</div>${foot}</section>`;
+
+    if (q.showBack) {
+      const cols = window.RANGE.map(rg => `<div class="col${rg.key === p.key ? ' on' : ''}"><small>${esc(rg.small)}</small><h3>${esc(rg.title)}${rg.key === p.key ? '<em>THIS PAD</em>' : ''}</h3><ul>${rg.items.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul></div>`).join('');
+      out += `<section class="page back"><div class="wm" style="background-image:url(${tex})"></div>
+        <div class="band hero" style="background-image:url(${tex});background-position:${p.pos}"><div class="in"><img class="logo" src="assets/logo-white.png" alt="AMITEK">
+          <h1>WATERPROOFING &amp; SEAMLESS FLOORING</h1><p>Complete Waterproofing · Terrazzino Floors · Terrazzo Floors · Lime Araish Walls</p></div></div>
+        <div class="stats"><div><b>22</b><span>EXPORT COUNTRIES</span></div><div><b>3</b><span>FACTORIES · INDIA &amp; UAE</span></div><div><b>30</b><span>YEARS OF TRUST</span></div></div>
+        <div class="units">UNITS · JAIPUR · MUNDRA · PARBATSAR · DUBAI</div>
+        <div class="range">${cols}</div>
+        <div class="sketch"><div class="hd">SITE MEASUREMENT AND SKETCH<span>Area, sizes and site notes for this quotation</span></div><div class="grid">${esc(q.sketch)}</div></div>
+        <div class="contactb"><div><b>Call or WhatsApp</b><br>+91 93528 50707<br>+91 92515 54682<br>+91 78775 99998</div>
+          <div><b>Email</b><br>sales@amitekinfra.com<br><b>Companies</b><br>APP Paint Chemicals Pvt. Ltd.<br>Amitek Seamless Floorings LLP</div>
+          <div><b>Websites</b><br>www.amitekinfra.com<br>www.amitekseamlessfloorings.com<br>www.apppaintchemicals.com</div></div>${foot}</section>`;
+    }
+    return out;
+  }
+  let pvTimer = null;
+  function renderPreview(now) {
+    clearTimeout(pvTimer);
+    const run = () => { const s = $('#sheet'); s.style.cssText = themeVars(PAD[q.pad]); s.innerHTML = sheetHTML(); fit(); };
+    if (now) run(); else pvTimer = setTimeout(run, 120);
+  }
+  function fit() {
+    const box = $('#pvScroll'), fitEl = $('#pvFit'), s = $('#sheet');
+    if (!box.clientWidth) return;
+    const w = s.scrollWidth || 794, h = s.scrollHeight;
+    const scale = Math.min(1, (box.clientWidth - 36) / w);
+    s.style.transform = `scale(${scale})`; s.style.transformOrigin = 'top left';
+    fitEl.style.width = (w * scale) + 'px'; fitEl.style.height = (h * scale) + 'px';
+  }
+
+  /* ---------- events ---------- */
+  function changed() { dirty = true; q.updated = Date.now(); store(KEY_DRAFT, q); renderSum(); renderPreview(); }
+
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.path) { set(t.dataset.path, t.value); if (t.dataset.path === 'no') q.noAuto = false; changed(); return; }
+    if (t.dataset.row) { const r = q.rows.find(x => x.id === t.dataset.row); r[t.dataset.k] = t.value; refreshItem(r.id); updateUsed(); changed(); }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.multi) { const arr = get(t.dataset.multi); const i = arr.indexOf(t.value); if (t.checked && i < 0) arr.push(t.value); if (!t.checked && i >= 0) arr.splice(i, 1); changed(); }
+    if (t.dataset.row && t.tagName === 'SELECT') { const r = q.rows.find(x => x.id === t.dataset.row); r[t.dataset.k] = t.value; refreshItem(r.id); changed(); }
+  });
+  document.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.toggle) { const el = t.closest('.item'); el.classList.toggle('open'); if (el.classList.contains('open')) { const f = el.querySelector('input'); f && setTimeout(() => f.focus({ preventScroll: true }), 30); } return; }
+    if (t.dataset.clear) { const r = q.rows.find(x => x.id === t.dataset.clear); ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].forEach(k => r[k] = ''); renderItems(r.id); changed(); return; }
+    if (t.dataset.del) { q.rows = q.rows.filter(x => x.id !== t.dataset.del); renderItems(); changed(); return; }
+    if (t.id === 'addRow') { const r = blankRow({ custom: true }); q.rows.push(r); renderItems(r.id); changed(); const el = document.querySelector(`.item[data-id="${r.id}"] input`); el && el.focus(); return; }
+    if (t.id === 'resetTerms') { q.terms = Object.assign({}, window.DEFAULT_TERMS); renderForm(); changed(); toast('Standard terms are back.'); return; }
+  });
+
+  $('#padTabs').innerHTML = window.PADS.map(p => `<button role="tab" data-pad="${p.key}"><span class="l">${esc(PAD_SHORT[p.key])}</span><span class="s">${esc(PAD_SHORT[p.key].split(' ')[0])}</span></button>`).join('');
+  $('#padTabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.dataset.pad === q.pad) return;
+    const used = q.rows.filter(isUsed).length;
+    if (used && !confirm(`This quotation has ${used} filled product(s). Changing the pad starts a new quotation for ${PAD_SHORT[b.dataset.pad]}. Save the current one first?\n\nOK = save it and switch.  Cancel = stay here.`)) return;
+    if (used) saveQuote(true);
+    startNew(b.dataset.pad);
+  });
+  $('#optBack').addEventListener('change', e => { q.showBack = e.target.checked; changed(); });
+  $('#optAll').addEventListener('change', e => { q.showAll = e.target.checked; changed(); });
+  $('#btnNew').addEventListener('click', () => {
+    if (dirty && q.rows.some(isUsed) && !confirm('Start a new quotation? Changes that are not saved will be lost.')) return;
+    startNew(q.pad);
+  });
+  $('#btnSave').addEventListener('click', () => saveQuote());
+  $('#btnPrint').addEventListener('click', () => { renderPreview(true); setTimeout(() => window.print(), 150); });
+  $('#btnPdf').addEventListener('click', makePdf);
+  $('#btnWa').addEventListener('click', sendWhatsApp);
+  $('#btnList').addEventListener('click', openList);
+  $('#btnSettings').addEventListener('click', openSettings);
+  $('#btnView').addEventListener('click', () => { document.body.classList.toggle('pv-open'); $('#btnView').textContent = document.body.classList.contains('pv-open') ? 'Back to form' : 'See preview'; renderPreview(true); });
+  window.addEventListener('resize', () => fit());
+  window.addEventListener('beforeprint', () => renderPreview(true));
+  window.addEventListener('beforeunload', e => { if (dirty && q.rows.some(isUsed)) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---------- save / open ---------- */
+  function startNew(padKey) { q = newQuote(padKey); dirty = false; store(KEY_DRAFT, q); loadIntoScreen(); }
+  function loadIntoScreen() {
+    applyTheme(); renderForm(); $('#optBack').checked = !!q.showBack; $('#optAll').checked = !!q.showAll; renderPreview(true);
+    $('#savedCount').textContent = quotes.length; window.scrollTo({ top: 0 });
+  }
+  function saveQuote(silent) {
+    q.updated = Date.now();
+    const i = quotes.findIndex(x => x.id === q.id);
+    if (i >= 0) quotes[i] = JSON.parse(JSON.stringify(q));
+    else { quotes.unshift(JSON.parse(JSON.stringify(q))); if (q.noAuto) { settings.seq++; store(KEY_SET, settings); } }
+    if (store(KEY_QUOTES, quotes)) { dirty = false; $('#savedCount').textContent = quotes.length; if (!silent) toast('Quotation saved on this device.'); }
+  }
+  function openList() {
+    const draw = (filter = '') => {
+      const f = filter.toLowerCase();
+      const list = quotes.filter(x => !f || [x.no, x.client.name, x.client.phone, x.client.address].join(' ').toLowerCase().includes(f));
+      const items = list.map(x => {
+        const prev = q; q = migrate(x); const t = totals(); q = prev;
+        return `<div class="qitem"><span class="bar" style="background:${PAD[x.pad].accent}"></span>
+          <div><b>${esc(x.client.name || 'No client name')}</b><small>${esc(x.no)} · ${esc(PAD_SHORT[x.pad])} · ${esc((x.date || '').split('-').reverse().join('-'))} · ₹ ${money(t.total)}</small></div>
+          <div class="acts"><button class="btn small" data-open="${x.id}">Open</button><button class="btn ghost small" data-copy="${x.id}">Copy</button><button class="btn danger small" data-rm="${x.id}">Delete</button></div></div>`;
+      }).join('');
+      $('#qlist').innerHTML = items || `<div class="empty">${quotes.length ? 'No quotation matches this search.' : 'No saved quotations yet. Fill one and press Save.'}</div>`;
+    };
+    modal(`<div class="m-head"><div><h3>Saved quotations</h3><p class="sub">These are saved in this browser on this device only. Use Backup to keep a copy safe.</p></div><button class="btn ghost small" data-close>Close</button></div>
+      <div class="f"><input id="qsearch" placeholder="Search by client, number, phone or address"></div><div class="qlist" id="qlist"></div>
+      <div class="m-foot"><button class="btn ghost small" id="bkExport">Backup (download file)</button><label class="btn ghost small" style="cursor:pointer">Restore from backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>`);
+    draw();
+    $('#qsearch').addEventListener('input', e => draw(e.target.value));
+    $('#qlist').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.open) {
+        if (dirty && q.rows.some(isUsed) && !confirm('Open this quotation? Changes on screen that are not saved will be lost.')) return;
+        q = migrate(JSON.parse(JSON.stringify(quotes.find(x => x.id === b.dataset.open)))); dirty = false; closeModal(); loadIntoScreen();
+      }
+      if (b.dataset.copy) {
+        const src = migrate(JSON.parse(JSON.stringify(quotes.find(x => x.id === b.dataset.copy))));
+        src.id = uid(); src.no = nextNo(src.pad); src.noAuto = true; src.date = today(); src.created = src.updated = Date.now();
+        q = src; dirty = true; closeModal(); loadIntoScreen(); toast('A copy is open with a new number. Press Save to keep it.');
+      }
+      if (b.dataset.rm) {
+        const x = quotes.find(y => y.id === b.dataset.rm);
+        if (!confirm(`Delete quotation ${x.no} for ${x.client.name || 'no name'}? This cannot be undone.`)) return;
+        quotes = quotes.filter(y => y.id !== b.dataset.rm); store(KEY_QUOTES, quotes); $('#savedCount').textContent = quotes.length; draw($('#qsearch').value);
+      }
+    });
+    $('#bkExport').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify({ app: 'amitek-quotation-pad', version: 1, exported: new Date().toISOString(), settings, quotes }, null, 1)], { type: 'application/json' });
+      download(blob, `Amitek_Quotations_Backup_${today()}.json`);
+    });
+    $('#bkImport').addEventListener('change', e => {
+      const file = e.target.files[0]; if (!file) return;
+      file.text().then(txt => {
+        const data = JSON.parse(txt); if (!Array.isArray(data.quotes)) throw new Error('bad file');
+        const have = new Set(quotes.map(x => x.id)); let added = 0;
+        data.quotes.forEach(x => { if (!have.has(x.id)) { quotes.push(x); added++; } });
+        quotes.sort((a, b) => b.updated - a.updated); store(KEY_QUOTES, quotes); $('#savedCount').textContent = quotes.length; draw();
+        toast(`${added} quotation(s) added from the backup.`);
+      }).catch(() => toast('This file is not an Amitek quotation backup.'));
+    });
+  }
+  function openSettings() {
+    modal(`<div class="m-head"><div><h3>Settings</h3><p class="sub">These are used for every new quotation on this device.</p></div><button class="btn ghost small" data-close>Close</button></div>
+      <div class="grid2">
+        <div class="f"><label>Your name (business coordinator)</label><input id="sName" value="${esc(settings.coordName)}"></div>
+        <div class="f"><label>Your number</label><input id="sPhone" inputmode="tel" value="${esc(settings.coordPhone)}"></div>
+        <div class="f"><label>Quotation number start</label><input id="sPrefix" value="${esc(settings.prefix)}"><div class="help">Example: ${esc(nextNo(q.pad))}</div></div>
+        <div class="f"><label>Next serial number</label><input id="sSeq" inputmode="numeric" value="${settings.seq}"></div>
+        <div class="f"><label>Standard GST %</label><input id="sGst" inputmode="decimal" value="${settings.gst}"></div>
+      </div>
+      <div class="m-foot"><button class="btn" id="sSave">Save settings</button></div>`);
+    $('#sSave').addEventListener('click', () => {
+      settings.coordName = $('#sName').value.trim(); settings.coordPhone = $('#sPhone').value.trim();
+      settings.prefix = $('#sPrefix').value.trim() || 'AMK/QP'; settings.seq = Math.max(1, parseInt($('#sSeq').value, 10) || 1);
+      settings.gst = num($('#sGst').value) == null ? 18 : num($('#sGst').value);
+      store(KEY_SET, settings);
+      if (!q.coordName) q.coordName = settings.coordName; if (!q.coordPhone) q.coordPhone = settings.coordPhone;
+      if (q.noAuto && !quotes.some(x => x.id === q.id)) q.no = nextNo(q.pad);
+      closeModal(); renderForm(); changed(); toast('Settings saved.');
+    });
+  }
+  function modal(html) { $('#modalBody').innerHTML = html; $('#modal').hidden = false; }
+  function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveQuote(); } });
+
+  /* ---------- PDF and WhatsApp ---------- */
+  const fileName = () => `Amitek_Quotation_${(q.no || 'draft').replace(/[^\w-]+/g, '-')}_${(q.client.name || 'client').replace(/[^\w-]+/g, '_').slice(0, 30)}.pdf`;
+  async function buildPdfBlob() {
+    if (!window.html2pdf) throw new Error('The PDF maker did not load. Check the internet and try again, or use Print and choose "Save as PDF".');
+    // html2pdf copies this element into its own hidden overlay, so it must not be placed off screen.
+    const stage = document.createElement('div'); stage.className = 'sheet pdfmode'; stage.style.cssText = themeVars(PAD[q.pad]) + ';width:210mm;background:#fff';
+    stage.innerHTML = sheetHTML();
+    await Promise.all([...stage.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    try {
+      return await window.html2pdf().set({
+        margin: 0, filename: fileName(), image: { type: 'jpeg', quality: .95 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, letterRendering: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css'], after: '.page' }
+      }).from(stage).outputPdf('blob');
+    } finally { stage.remove(); }
+  }
+  async function makePdf() {
+    const b = $('#btnPdf'); b.disabled = true; const old = b.textContent; b.textContent = 'Making…';
+    try {
+      const blob = await buildPdfBlob(); const file = new File([blob], fileName(), { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer:coarse)').matches) {
+        await navigator.share({ files: [file], title: 'Amitek Quotation ' + q.no, text: shareText() }).catch(() => {});
+      } else download(blob, fileName());
+      if (dirty) saveQuote(true);
+    } catch (err) { toast(err.message || 'Could not make the PDF.'); }
+    finally { b.disabled = false; b.textContent = old; }
+  }
+  function shareText() {
+    const t = totals(); const p = PAD[q.pad];
+    const lines = q.rows.filter(isUsed).map((r, i) => { const c = calc(r); return `${i + 1}. ${r.name}${c.qty != null ? ` – ${short(c.qty)} ${r.unit === 'kg' ? 'kg' : 'sq ft'}` : ''}${c.amt != null ? ` – ₹${money(c.amt)}` : ''}`; });
+    return [`*AMITEK – Quotation ${q.no}*`, `${p.title.charAt(0) + p.title.slice(1).toLowerCase()}`, q.client.name ? `Client: ${q.client.name}` : '', '',
+      ...lines, num(q.otherAmt) != null ? `Other expenses: ₹${money(num(q.otherAmt))}` : '', '',
+      `Total without tax: ₹${money(t.sub)}`, `GST ${short(t.gst)}%: ₹${money(t.tax)}`, `*Total with tax: ₹${money(t.total)}*`, '',
+      q.coordName ? `${q.coordName}${q.coordPhone ? ' · ' + q.coordPhone : ''}` : '', `Amitek · 24/7 helpline ${window.COMPANY.helpline}`].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+  }
+  function sendWhatsApp() {
+    let ph = (q.client.phone || '').replace(/\D/g, '');
+    if (ph.length === 10) ph = '91' + ph;
+    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(shareText())}`, '_blank');
+    toast(ph ? 'WhatsApp opened with the summary. Use PDF to send the full quotation file.' : 'No client phone number, so choose the chat in WhatsApp.');
+  }
+  function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+  let toastTimer; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); }
+
+  /* ---------- start ---------- */
+  const draft = load(KEY_DRAFT, null);
+  if (draft && draft.pad && PAD[draft.pad]) { q = migrate(draft); dirty = !quotes.some(x => x.id === q.id && x.updated === q.updated); }
+  else q = newQuote('designer');
+  loadIntoScreen();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit());
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

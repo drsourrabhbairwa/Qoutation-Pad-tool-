@@ -1,0 +1,46 @@
+# Amitek Quotation Pad (digital)
+
+The digital version of the three printed Amitek quotation pads:
+
+- Designer Floors and Walls
+- Industrial Flooring
+- Waterproofing
+
+The salesperson fills the form on a phone or computer. The tool shows the quotation on the same A4 design as the printed pad, and works out the totals.
+
+## What it does
+
+- **Fill the details:** client details, site status and site type, products and rates, other expenses, delivery schedule, remarks and terms.
+- **Rates are typed by hand.** The tool fills these by itself, and a number you type always wins:
+  - Material cost per sq ft = per kg cost ÷ coverage
+  - Apply and supply cost = material + labour
+  - Amount = quantity × rate (per kg cost when the unit is kg, apply and supply cost when the unit is sq ft)
+  - Total without tax, GST (18% by default) and total with tax, with the amount in words
+- **Only filled products** go on the quotation. Tick "Show all pad products" to print every product of the pad.
+- **Back page** (company facts, product range and the site sketch box) can be added with one tick. Site notes typed in the form print inside the sketch box.
+- **Save** keeps quotations in this browser. **Saved** opens, copies or deletes them, and makes a backup file.
+- **PDF** makes an A4 PDF. On a phone it opens the share menu, so the PDF can go straight to WhatsApp.
+- **WhatsApp** opens a chat with the client's number and a short summary of the quotation.
+- **Print** prints the A4 pages (or "Save as PDF" from the print window).
+- Quotation numbers are made automatically, like `AMK/QP/WP/2612/001`. The start and the next serial number can be changed in **Settings**, where each salesperson also saves their name and number once.
+
+## Important
+
+Quotations are saved **only in the browser on that device**. If the browser data is cleared, they are lost. Use **Saved → Backup** now and then, and keep the file safe. **Restore from backup** brings them back on any device.
+
+## Hosting
+
+This is a plain static site (HTML, CSS and JavaScript, no build step). It runs on GitHub Pages:
+Settings → Pages → Source: *Deploy from a branch* → Branch: `main`, folder `/ (root)`.
+
+After the first visit it also works without internet (except making a PDF the first time, which loads the PDF maker from the internet).
+
+## Files
+
+- `index.html` – the page
+- `css/pad.css` – the A4 quotation design
+- `css/app.css` – the form and screen layout
+- `js/data.js` – pads, products, company details, bank details and standard terms. Change products or terms here.
+- `js/app.js` – the tool
+- `assets/` – pad textures, logo and app icons
+- `sw.js` – offline support. Change `VERSION` in it when you change any file, so phones get the new version.

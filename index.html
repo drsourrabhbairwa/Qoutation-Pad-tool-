@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amitek Quotation Pad</title>
+<meta name="theme-color" content="#8A3F22">
+<link rel="icon" href="assets/icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pad.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="assets/logo-white.png" alt="AMITEK"><span>Quotation Pad</span></div>
+  <div class="pads" id="padTabs" role="tablist"></div>
+  <div class="actions">
+    <button class="btn ghost" id="btnNew" title="Start a new quotation">New</button>
+    <button class="btn ghost" id="btnList" title="Open saved quotations">Saved <b id="savedCount">0</b></button>
+    <button class="btn ghost" id="btnSettings" title="Settings">Settings</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="form" id="form" aria-label="Fill the quotation"></section>
+  <section class="preview" id="previewPane" aria-label="Quotation preview">
+    <div class="pv-bar">
+      <span class="pv-title">Preview</span>
+      <label class="tog"><input type="checkbox" id="optBack"> Add back page</label>
+      <label class="tog"><input type="checkbox" id="optAll"> Show all pad products</label>
+    </div>
+    <div class="pv-scroll" id="pvScroll"><div class="pv-fit" id="pvFit"><div class="sheet" id="sheet"></div></div></div>
+  </section>
+</main>
+
+<nav class="dock">
+  <div class="dock-total"><small>Total with tax</small><b id="dockTotal">₹ 0.00</b></div>
+  <button class="btn" id="btnSave">Save</button>
+  <button class="btn" id="btnPdf">PDF</button>
+  <button class="btn wa" id="btnWa">WhatsApp</button>
+  <button class="btn ghost" id="btnPrint">Print</button>
+  <button class="btn ghost only-m" id="btnView">See preview</button>
+</nav>
+
+<div class="modal" id="modal" hidden><div class="sheet-card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

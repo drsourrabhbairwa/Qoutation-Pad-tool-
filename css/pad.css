@@ -1,0 +1,103 @@
+/* A4 quotation sheet. Same look as the printed Amitek pads. Colors come from CSS variables set per pad. */
+.sheet { font-family: 'Inter', Arial, sans-serif; color: #14212E; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+.sheet * { box-sizing: border-box; margin: 0; padding: 0 }
+.page { width: 210mm; min-height: 297mm; position: relative; overflow: hidden; background: #fff; display: flex; flex-direction: column }
+.page + .page { margin-top: 8mm }
+.wm { position: absolute; left: 0; right: 0; bottom: 11mm; height: 120mm; background-size: cover; opacity: .035; z-index: 0 }
+.wm::after { content: ''; position: absolute; inset: 0; background: linear-gradient(160deg, #fff 0%, #fff 40%, rgba(255,255,255,0) 100%) }
+.band { position: relative; height: 23mm; background-size: cover; color: #fff; z-index: 1; text-shadow: 0 .2mm .6mm rgba(0,0,0,.35); flex: none }
+.band::before { content: ''; position: absolute; inset: 0; background: var(--grad) }
+.band .in { position: relative; height: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0 9mm }
+.band .logo { width: 42mm; display: block }
+.band .div { font-family: Montserrat, sans-serif; font-weight: 700; font-size: 9.6pt; letter-spacing: .22em; margin-top: 2mm }
+.band .tag { font-size: 6.8pt; margin-top: 1.2mm; letter-spacing: .02em; max-width: 125mm }
+.band .q { text-align: right }
+.band .q b { font-family: Montserrat, sans-serif; font-weight: 800; font-size: 22pt; letter-spacing: .06em; display: block; line-height: 1 }
+.band .q span { display: inline-block; margin-top: 2mm; font-weight: 700; font-size: 7.6pt; letter-spacing: .18em; background: rgba(255,255,255,.94); color: var(--acc); padding: 1mm 2.6mm; border-radius: .8mm; text-shadow: none }
+.contact { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: flex-end; padding: 1.6mm 8mm 0; font-size: 6.1pt; color: #1F2B37; line-height: 1.4 }
+.contact .meta { display: flex; flex-direction: column; gap: .8mm; flex: none; margin-left: 4mm; font-size: 7.6pt; font-weight: 700; width: 52mm }
+.contact .meta div { border-bottom: .35mm solid #8C99A6; padding-bottom: .3mm; white-space: nowrap; display: flex; justify-content: space-between }
+.contact .meta em { font-style: normal; font-weight: 600; margin-left: 1.5mm; color: var(--acc) }
+.body { position: relative; z-index: 1; padding: 1.8mm 8mm 3mm; flex: 1 }
+.sheet table { width: 100%; border-collapse: collapse; table-layout: fixed }
+.sheet td, .sheet th { border: .25mm solid #A9B4BF; font-size: 7.6pt; padding: .5mm 1.2mm; vertical-align: middle; word-wrap: break-word }
+.box { border: .5mm solid var(--acc); border-radius: 1.2mm; overflow: hidden; margin-bottom: 1.5mm; background: #fff }
+.box table { border-style: hidden }
+.sec { background: var(--tint); color: var(--acc); font-family: Montserrat, sans-serif; font-weight: 800; letter-spacing: .14em; font-size: 7.8pt; text-align: center; height: 5mm }
+.lbl { font-weight: 700; text-align: center; background: var(--tint2) }
+.cl td { height: 5.6mm }
+.cl td.v { font-weight: 600; color: #0E1823 }
+.chk { font-size: 7.2pt; white-space: nowrap }
+.chk i { display: inline-block; width: 3mm; height: 3mm; border: .3mm solid #45525F; border-radius: .5mm; vertical-align: -.5mm; margin: 0 1mm 0 2mm; position: relative; font-style: normal }
+.chk i.on { background: var(--acc); border-color: var(--acc) }
+.chk i.on::after { content: ''; position: absolute; left: .85mm; top: .2mm; width: .8mm; height: 1.6mm; border: solid #fff; border-width: 0 .4mm .4mm 0; transform: rotate(45deg) }
+.prod th { background: var(--acc); color: #fff; font-size: 6.3pt; font-weight: 700; line-height: 1.15; height: 8mm; border-color: rgba(255,255,255,.35); text-align: center }
+.prod td { height: 6.2mm }
+.prod td.n { text-align: center; font-weight: 700; color: var(--acc) }
+.prod td.p { text-align: left; line-height: 1.15; padding: .5mm 2mm }
+.prod td.p b { font-size: 8pt; display: block }
+.prod td.p small { font-size: 6.2pt; color: #26323E; display: block }
+.prod td.r { text-align: right; font-variant-numeric: tabular-nums; font-size: 7.8pt }
+.prod td.r.a { font-weight: 700 }
+.prod td.r u { text-decoration: none; display: block; font-size: 5.6pt; color: #3A4652; font-weight: 600 }
+.prod tr.grp td { background: var(--tint); color: var(--acc); font-weight: 800; font-size: 6.8pt; letter-spacing: .12em; text-align: center; height: 4.4mm }
+.prod tr.tot td { font-weight: 700; text-align: center; font-size: 8.2pt; height: 5.8mm }
+.prod tr.tot td.r { text-align: right; padding-right: 2mm }
+.prod tr.tot.big td { font-size: 10pt; background: var(--tint); color: var(--acc) }
+.inwords { font-size: 7.2pt; margin: -.6mm 0 1.2mm; padding: 1mm 2mm; background: var(--tint2); border-radius: 1mm; border-left: .8mm solid var(--acc) }
+.inwords b { color: var(--acc) }
+.note { text-align: center; font-size: 7.2pt; font-weight: 700; margin: -.6mm 0 1mm }
+.remarks { font-size: 7.2pt; margin: 0 0 1.4mm; padding: 1.2mm 2mm; border: .3mm dashed #A9B4BF; border-radius: 1mm; white-space: pre-wrap }
+.remarks b { color: var(--acc) }
+.terms td { font-size: 6.7pt; text-align: center; line-height: 1.25; padding: .5mm 1.4mm }
+.terms td.k { font-weight: 700; background: var(--tint2) }
+.bill td { text-align: center; font-size: 7.1pt; padding-top: .4mm; padding-bottom: .4mm }
+.bill td.k { font-weight: 700; background: var(--tint2) }
+.bill .big { font-weight: 700; font-size: 9.2pt }
+.sign { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; align-items: end; margin-top: 1.6mm; font-size: 7.4pt }
+.sign .line { border-top: .35mm solid #45525F; text-align: center; padding-top: .8mm; font-weight: 700 }
+.sign .line small { display: block; font-weight: 400; color: #26323E }
+.sign .bc div { border-bottom: .3mm solid #8C99A6; padding: 2.2mm 0 .5mm; font-weight: 700 }
+.sign .bc div em { font-style: normal; font-weight: 600; margin-left: 1.5mm }
+.foot { position: relative; height: 11mm; background-size: cover; color: #fff; z-index: 1; flex: none }
+.foot::before { content: ''; position: absolute; inset: 0; background: var(--accA) }
+.foot .in { position: relative; height: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0 9mm; font-size: 7pt; letter-spacing: .06em }
+.foot b { font-family: Montserrat, sans-serif; font-weight: 700 }
+/* back page */
+.back .hero { height: 62mm }
+.back .hero .in { flex-direction: column; justify-content: center; align-items: flex-start }
+.back .hero .logo { width: 70mm }
+.back .hero h1 { font-family: Montserrat, sans-serif; font-weight: 800; font-size: 17pt; letter-spacing: .04em; margin-top: 4mm; line-height: 1.15 }
+.back .hero p { font-size: 8pt; margin-top: 2mm; letter-spacing: .03em }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 5mm 9mm 0; border: .4mm solid var(--acc); border-radius: 1.5mm; overflow: hidden; position: relative; z-index: 1; background: #fff }
+.stats div { text-align: center; padding: 3mm 0; border-right: .3mm solid #D3DAE0 }
+.stats div:last-child { border-right: 0 }
+.stats b { font-family: Montserrat, sans-serif; font-weight: 800; font-size: 20pt; color: var(--acc); display: block; line-height: 1 }
+.stats span { font-size: 7pt; letter-spacing: .14em; font-weight: 700; color: #1F2B37 }
+.units { text-align: center; font-size: 7.6pt; letter-spacing: .3em; font-weight: 700; color: #1F2B37; margin: 3.4mm 0 0; position: relative; z-index: 1 }
+.range { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 5mm 9mm 0; position: relative; z-index: 1 }
+.col { border: .3mm solid #D3DAE0; border-radius: 1.5mm; padding: 3mm 3.4mm; background: #fff; text-align: center }
+.col.on { border: .55mm solid var(--acc); background: var(--tint) }
+.col small { font-size: 6pt; letter-spacing: .2em; color: #3A4652; font-weight: 700 }
+.col h3 { font-family: Montserrat, sans-serif; font-weight: 800; font-size: 10.5pt; color: var(--acc); margin: .6mm 0 2mm; letter-spacing: .03em }
+.col h3 em { display: block; margin-top: .8mm; font-family: Inter, sans-serif; font-size: 6.4pt; font-weight: 700; letter-spacing: .1em; font-style: normal }
+.col li { list-style: none; padding: 1.25mm 0; border-top: .25mm solid #E3E8EC }
+.col li:first-child { border-top: 0 }
+.col li b { font-size: 8.2pt; display: block } .col li span { font-size: 6.7pt; color: #26323E }
+.sketch { margin: 5mm 9mm 0; position: relative; z-index: 1 }
+.sketch .hd { display: flex; justify-content: space-between; align-items: baseline; font-size: 8pt; font-weight: 800; color: var(--acc); letter-spacing: .12em; margin-bottom: 1.4mm; font-family: Montserrat, sans-serif }
+.sketch .hd span { font-family: Inter, sans-serif; font-weight: 600; font-size: 6.8pt; letter-spacing: 0; color: #26323E }
+.grid { height: 60mm; border: .35mm solid #A9B4BF; border-radius: 1.2mm; background-color: #fff; padding: 3mm 4mm; font-size: 8pt; line-height: 1.5; white-space: pre-wrap; overflow: hidden;
+        background-image: radial-gradient(circle, #B9C3CC .28mm, transparent .3mm); background-size: 5mm 5mm; background-position: 2.5mm 2.5mm }
+.contactb { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 4mm; margin: 4.4mm 9mm 4mm; font-size: 7.4pt; color: #1F2B37; line-height: 1.5; position: relative; z-index: 1; flex: 1 }
+.contactb b { color: #14212E; font-size: 7.8pt }
+.pdfmode .page { min-height: 296.6mm }
+.pdfmode .page + .page { margin-top: 0 }
+@media print {
+  @page { size: A4; margin: 0 }
+  .page { min-height: 296.5mm; break-after: page; page-break-after: always }
+  .page:last-child { break-after: auto; page-break-after: auto }
+  .page + .page { margin-top: 0 }
+}
+/* html2canvas measures text badly with tabular figures; plain figures look the same in the PDF. */
+.pdfmode, .pdfmode * { font-variant-numeric: normal !important; font-feature-settings: normal !important }

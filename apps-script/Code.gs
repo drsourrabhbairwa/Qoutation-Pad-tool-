@@ -17,12 +17,13 @@ const TABS = {
     'Client name', 'Client phone', 'Client email', 'Billing name', 'GSTIN', 'Architect', 'Architect phone',
     'Site address', 'Site status', 'Site type', 'Products', 'Other expenses', 'Total without tax', 'GST %', 'Tax',
     'Total with tax', 'Delivery schedule', 'Remarks', 'Site notes', 'First sent', 'Last updated', 'Last action',
-    'Times sent', 'Device'],
+    'Times sent', 'Device', 'Given by', 'Applicator firm', 'Applicator person', 'Applicator phone', 'Applicator GSTIN',
+    'Applicator address'],
   Items: ['Quotation ID', 'Quotation No.', 'Coordinator', 'Client name', 'Pad', 'S. No.', 'Product', 'Description',
     'Coverage sq ft per kg', 'Per kg cost', 'Material per sq ft', 'Labour per sq ft', 'Apply and supply per sq ft',
     'Quantity', 'Unit', 'Amount', 'Last updated'],
   Activity: ['Time', 'Action', 'Quotation No.', 'Pad', 'Coordinator', 'Coordinator phone', 'Client name',
-    'Client phone', 'Total with tax', 'Device', 'Quotation ID', 'Browser']
+    'Client phone', 'Total with tax', 'Device', 'Quotation ID', 'Browser', 'Given by', 'Applicator firm']
 };
 
 function doPost(e) {
@@ -36,6 +37,7 @@ function doPost(e) {
     const qt = clean_(job.quote || {}), c = qt.client || {};
     const when = new Date(job.at || Date.now());
     const items = qt.items || [];
+    const ap = qt.applicator || {};
 
     // 1. Quotations: update the row of this quotation, or add a new one
     const sh = ss.getSheetByName('Quotations');
@@ -47,7 +49,8 @@ function doPost(e) {
       (c.status || []).join(', '), (c.type || []).join(', '),
       items.map(i => i.name + (i.qty != null ? ' (' + i.qty + ' ' + i.unit + ')' : '')).join('; '),
       qt.otherAmt, qt.sub, qt.gst, qt.tax, qt.total, qt.delivery, qt.remarks, qt.sketch,
-      old ? old[25] : when, when, job.action, old ? (Number(old[28]) || 0) + 1 : 1, job.device];
+      old ? old[25] : when, when, job.action, old ? (Number(old[28]) || 0) + 1 : 1, job.device,
+      qt.mode || 'Amitek', ap.firm, ap.person, ap.phone, ap.gstin, ap.address];
     if (at >= 0) sh.getRange(at + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
 
@@ -65,7 +68,7 @@ function doPost(e) {
 
     // 3. Activity: one line for every action
     ss.getSheetByName('Activity').appendRow([when, job.action, qt.no, qt.pad, qt.coordName, qt.coordPhone,
-      c.name, c.phone, qt.total, job.device, qt.id, job.ua]);
+      c.name, c.phone, qt.total, job.device, qt.id, job.ua, qt.mode || 'Amitek', ap.firm]);
 
     return out({ ok: true });
   } catch (err) {
@@ -84,8 +87,9 @@ function setup_(ss) {
   Object.keys(TABS).forEach(name => {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
-    if (sh.getLastRow() === 0) {
-      const h = TABS[name];
+    const h = TABS[name];
+    // write the headings when the tab is new, or when new columns were added to the script
+    if (sh.getLastRow() === 0 || sh.getLastColumn() < h.length) {
       sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#8A3F22').setFontColor('#ffffff');
       sh.setFrozenRows(1);
     }

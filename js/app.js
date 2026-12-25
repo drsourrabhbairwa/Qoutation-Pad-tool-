@@ -19,6 +19,13 @@
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save. The phone storage may be full.'); return false; } };
   let settings = Object.assign({ coordName: '', coordPhone: '', prefix: 'AMK/QP', seq: 1, gst: 18 }, load(KEY_SET, {}));
   let quotes = load(KEY_QUOTES, []);
+  const KEY_APPS = 'amk_qp_applicators_v1';
+  let apps = load(KEY_APPS, []);   // applicator profiles saved on this device
+  const AMITEK_LINES = ['Amitek Trained Applicator', 'Trained by Amitek', 'Proudly working with Amitek products', 'Amitek Partner Applicator'];
+  const HELP_PHONE = '919352850707';
+  const urlMode = new URLSearchParams(location.search).get('mode');
+  if (urlMode === 'applicator' || urlMode === 'amitek') { settings.mode = urlMode; try { localStorage.setItem(KEY_SET, JSON.stringify(settings)); } catch (e) {} }
+  const appOf = x => apps.find(a => a.id === (x || q).appId) || null;
   let q = null;            // the quotation on screen
   let dirty = false;       // changed since last Save
 
@@ -72,13 +79,21 @@
     return rows;
   }
   function blankRow(o) { return Object.assign({ id: uid(), name: '', desc: '', group: 0, custom: false, cov: '', perkg: '', mat: '', lab: '', aps: '', qty: '', unit: 'sqft', amt: '' }, o); }
-  function nextNo(padKey) {
+  function nextNo(padKey, mode, appId) {
     const d = new Date(); const ym = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0');
+    if ((mode || (q && q.mode)) === 'applicator') {
+      const ap = apps.find(x => x.id === (appId !== undefined ? appId : q && q.appId));
+      const pre = ap ? (ap.prefix || initials(ap.firm)) : 'QT';
+      return `${pre}/${PAD_CODE[padKey]}/${ym}/${String(ap ? ap.seq || 1 : 1).padStart(3, '0')}`;
+    }
     return `${settings.prefix}/${PAD_CODE[padKey]}/${ym}/${String(settings.seq).padStart(3, '0')}`;
   }
+  const initials = s => (String(s || 'QT').match(/[A-Za-z0-9]+/g) || ['QT']).map(w => w[0]).join('').toUpperCase().slice(0, 4) || 'QT';
   function newQuote(padKey) {
+    const mode = settings.mode === 'applicator' ? 'applicator' : 'amitek';
+    const appId = mode === 'applicator' ? (settings.lastApp && apps.some(x => x.id === settings.lastApp) ? settings.lastApp : (apps[0] ? apps[0].id : '')) : '';
     return {
-      id: uid(), pad: padKey, no: nextNo(padKey), noAuto: true, date: today(), created: Date.now(), updated: Date.now(),
+      id: uid(), pad: padKey, mode, appId, amitekLine: settings.amitekLine || AMITEK_LINES[0], no: nextNo(padKey, mode, appId), noAuto: true, date: today(), created: Date.now(), updated: Date.now(),
       client: { name: '', phone: '', email: '', billing: '', gstin: '', arch: '', archPhone: '', address: '', status: [], type: [] },
       rows: makeRows(padKey), otherDesc: '', otherAmt: '', gst: settings.gst,
       delivery: '', remarks: '', sketch: '', terms: Object.assign({}, window.DEFAULT_TERMS),
@@ -91,6 +106,7 @@
     out.client = Object.assign(base.client, x.client || {});
     out.terms = Object.assign({}, window.DEFAULT_TERMS, x.terms || {});
     out.rows = (x.rows || base.rows).map(r => blankRow(r));
+    if (!x.mode) { out.mode = 'amitek'; out.appId = ''; }
     return out;
   }
 
@@ -125,6 +141,10 @@
     const chips = (path, opts) => `<div class="chips">${opts.map(o => `<label><input type="checkbox" data-multi="${path}" value="${esc(o)}"${get(path).includes(o) ? ' checked' : ''}><span class="box-i"></span>${esc(o)}</label>`).join('')}</div>`;
     let html = `
     <div class="card"><h2>Quotation <small>${esc(PAD_SHORT[q.pad])}</small></h2>
+      <div class="f" style="margin-bottom:12px"><label>Who gives this quotation?</label>
+        <div class="seg" role="radiogroup"><button type="button" data-mode="amitek" aria-pressed="${q.mode !== 'applicator'}">Amitek</button><button type="button" data-mode="applicator" aria-pressed="${q.mode === 'applicator'}">An applicator</button></div>
+        <div class="help">${q.mode === 'applicator' ? 'The quotation goes out in the applicator’s name, with the applicator’s billing details.' : 'The quotation goes out in Amitek’s name, with Amitek billing.'}</div></div>
+      ${q.mode === 'applicator' ? applicatorCard() : ''}
       <div class="grid2">
         ${field('Quotation number', 'no', { help: 'Made automatically. You can change it.' })}
         ${field('Date', 'date', { type: 'date' })}
@@ -174,12 +194,14 @@
       <div style="margin-top:10px"><button class="btn ghost small" id="resetTerms">Use standard terms again</button></div>
     </div>
 
-    <div class="card"><h2>Business coordinator</h2>
+    <div class="card"><h2>${q.mode === 'applicator' ? 'Made by (Amitek staff)' : 'Business coordinator'}</h2>
       <div class="grid2">
         ${field('Name', 'coordName')}
         ${field('Number', 'coordPhone', { mode: 'tel', type: 'tel' })}
       </div>
-      <div class="help" style="font-size:12px;color:var(--ink2);margin-top:8px">Save your name once in Settings, and it fills by itself in every new quotation.</div>
+      <div class="help" style="font-size:12px;color:var(--ink2);margin-top:8px">${q.mode === 'applicator'
+        ? 'If you are an Amitek employee making this for an applicator, write your name here. It is not printed on the quotation. The applicator’s own name prints as “Prepared by”.'
+        : 'Save your name once in Settings, and it fills by itself in every new quotation.'}</div>
     </div>
 
     <div class="card"><h2>Back page</h2>
@@ -189,6 +211,22 @@
     $('#form').innerHTML = html;
     renderItems();
     renderSum();
+  }
+
+  function applicatorCard() {
+    const ap = appOf();
+    const opts = apps.map(x => `<option value="${x.id}"${x.id === q.appId ? ' selected' : ''}>${esc(x.firm || 'No firm name')}${x.person ? ' – ' + esc(x.person) : ''}</option>`).join('');
+    return `<div class="appbox">
+      <div class="f"><label>Applicator</label>
+        ${apps.length ? `<div class="qty"><select id="appSel"><option value="">Choose the applicator</option>${opts}</select>
+          <button type="button" class="btn ghost small" data-appedit="${ap ? ap.id : ''}"${ap ? '' : ' disabled'}>Edit</button></div>` : '<div class="help" style="margin:0 0 6px">No applicator is saved yet. Add the applicator’s business details once, and you can choose them again any time.</div>'}
+        <button type="button" class="btn small" data-appedit="new" style="margin-top:8px">+ Add an applicator</button></div>
+      ${ap ? `<div class="appsum">${ap.logo ? `<img src="${ap.logo}" alt="">` : ''}<div><b>${esc(ap.firm)}</b><small>${esc([ap.person, ap.phone, ap.gstin ? 'GSTIN ' + ap.gstin : ''].filter(Boolean).join(' · '))}</small>
+        ${ap.acno || ap.upi ? '' : '<small class="warn">Bank or UPI details are empty. The client will not know where to pay.</small>'}</div></div>` : ''}
+      <div class="f"><label>Amitek line on the quotation</label><select data-path="amitekLine">${AMITEK_LINES.map(l => `<option${l === q.amitekLine ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        <div class="help">This shows under the applicator’s name. The footer also says “This quotation is proudly made with Amitek”.</div></div>
+      <div class="helpbar"><span>Any problem in making this quotation?</span><button type="button" class="btn wa small" id="btnHelp">Ask Amitek on WhatsApp</button></div>
+    </div>`;
   }
 
   function renderItems(openId) {
@@ -258,7 +296,20 @@
         <div class="q"><b>QUOTATION</b><span>${esc(p.title)}</span></div></div></div>
       <div class="contact"><div style="white-space:nowrap">${esc(C.address)}<br>Phone: ${esc(C.phones)}<br>Email: ${esc(C.emails)} · Web: ${esc(C.webs)}</div>
         <div class="meta"><div>No.<em>${esc(q.no)}</em></div><div>Date<em>${esc(dt)}</em></div></div></div>`;
-    const foot = `<div class="foot" style="background-image:url(${tex})"><div class="in"><b>${esc(C.footer)}</b><span>24/7 helpline: <b>${esc(C.helpline)}</b></span></div></div>`;
+    let foot = `<div class="foot" style="background-image:url(${tex})"><div class="in"><b>${esc(C.footer)}</b><span>24/7 helpline: <b>${esc(C.helpline)}</b></span></div></div>`;
+    const AP = q.mode === 'applicator' ? (appOf() || { firm: 'Applicator name', person: '', phone: '', email: '', address: '', gstin: '' }) : null;
+    let headOut = head;
+    if (AP) {
+      const contactBits = [AP.phone ? 'Phone: ' + esc(AP.phone) : '', AP.email ? 'Email: ' + esc(AP.email) : '', AP.gstin ? 'GSTIN: ' + esc(AP.gstin) : ''].filter(Boolean).join(' · ');
+      headOut = `<div class="band" style="background-image:url(${tex});background-position:${p.pos}"><div class="in">
+          <div class="apphead">${AP.logo ? `<span class="aplogo"><img src="${AP.logo}" alt=""></span>` : ''}<div><div class="apfirm">${esc(AP.firm)}</div>
+            <div class="apline">${esc(q.amitekLine || AMITEK_LINES[0]).split(/amitek/i).map(s => s.trim() ? `<span>${s.trim()}</span>` : '').join('<img src="assets/logo-white.png" alt="AMITEK">')}</div>
+            <div class="tag">Applying ${esc(p.division.replace(/^AMITEK\s*/, 'Amitek ').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()))} products</div></div></div>
+          <div class="q"><b>QUOTATION</b><span>${esc(p.title)}</span></div></div></div>
+        <div class="contact"><div>${esc(AP.address)}${AP.address ? '<br>' : ''}${contactBits}</div>
+          <div class="meta"><div>No.<em>${esc(q.no)}</em></div><div>Date<em>${esc(dt)}</em></div></div></div>`;
+      foot = `<div class="foot" style="background-image:url(${tex})"><div class="in"><b>THIS QUOTATION IS PROUDLY MADE WITH AMITEK</b><span>Amitek product helpline: <b>${esc(C.helpline)}</b></span></div></div>`;
+    }
     const client = `<div class="box"><table class="cl">
       <colgroup><col style="width:24mm"><col style="width:56mm"><col style="width:16mm"><col style="width:18mm"><col style="width:26mm"><col style="width:13mm"><col></colgroup>
       <tr><td class="sec" colspan="7">CLIENT DETAILS</td></tr>
@@ -303,16 +354,28 @@
       <tr><td class="k">Quantity</td><td colspan="3">${esc(T.quantity)}</td></tr>
       <tr><td class="k">Application and scope</td><td colspan="3">${esc(T.scope)}</td></tr></table></div>`;
     const B = C.bank;
-    const bill = `<div class="box"><table class="bill"><colgroup><col style="width:22mm"><col style="width:42mm"><col style="width:18mm"><col><col style="width:16mm"><col style="width:36mm"></colgroup>
+    let bill = `<div class="box"><table class="bill"><colgroup><col style="width:22mm"><col style="width:42mm"><col style="width:18mm"><col><col style="width:16mm"><col style="width:36mm"></colgroup>
       <tr><td class="sec" colspan="6">BILLING AND PAYMENT</td></tr>
       <tr><td colspan="6">Billing will be done from <b>${esc(B.billingCo)}</b>, the sister concern of Amitek.</td></tr>
       <tr><td class="k">GSTIN</td><td class="big">${B.gstin}</td><td class="k">A/C No.</td><td class="big">${B.acno}</td><td class="k">IFSC</td><td class="big">${B.ifsc}</td></tr>
       <tr><td class="k">Bank</td><td>${esc(B.bank)}</td><td class="k">Branch</td><td>${esc(B.branch)}</td><td class="k">Type</td><td>${esc(B.type)}</td></tr>
       <tr><td class="k">A/C holder</td><td><b>${esc(B.holder)}</b></td><td class="k">Address</td><td colspan="3">${esc(C.address)}</td></tr>
       <tr><td colspan="6"><b>Note: All payments must be made to ${esc(B.billingCo)}</b></td></tr></table></div>`;
-    const sign = `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Business Coordinator</b><div>Name:<em>${esc(q.coordName)}</em></div><div>Number:<em>${esc(q.coordPhone)}</em></div></div>
+    if (AP) {
+      const row = (k, v, big) => `<td class="k">${k}</td><td${big ? ' class="big"' : ''}>${esc(v || '')}</td>`;
+      bill = `<div class="box"><table class="bill"><colgroup><col style="width:22mm"><col style="width:42mm"><col style="width:18mm"><col><col style="width:16mm"><col style="width:36mm"></colgroup>
+        <tr><td class="sec" colspan="6">BILLING AND PAYMENT</td></tr>
+        <tr><td colspan="6">Billing will be done by <b>${esc(AP.firm)}</b>.</td></tr>
+        <tr>${row('GSTIN', AP.gstin, 1)}${row('A/C No.', AP.acno, 1)}${row('IFSC', AP.ifsc, 1)}</tr>
+        <tr>${row('Bank', AP.bank)}${row('Branch', AP.branch)}${row('UPI', AP.upi)}</tr>
+        <tr><td class="k">A/C holder</td><td><b>${esc(AP.holder || AP.firm)}</b></td><td class="k">Address</td><td colspan="3">${esc(AP.address)}</td></tr>
+        <tr><td colspan="6"><b>Note: All payments must be made to ${esc(AP.holder || AP.firm)}</b></td></tr></table></div>
+        <div class="apnote">This quotation, the work and the bill are from ${esc(AP.firm)}. Amitek makes the products named in it.</div>`;
+    }
+    const sign = AP ? `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Prepared by</b><div>Name:<em>${esc(AP.person || AP.firm)}</em></div><div>Number:<em>${esc(AP.phone)}</em></div></div>
+      <div class="line">${esc(AP.firm)}<small>Signature</small></div><div class="line">Client acceptance<small>Stamp and signature</small></div></div>` : `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Business Coordinator</b><div>Name:<em>${esc(q.coordName)}</em></div><div>Number:<em>${esc(q.coordPhone)}</em></div></div>
       <div class="line">Business Coordinator<small>Signature</small></div><div class="line">Client acceptance<small>Stamp and signature</small></div></div>`;
-    let out = `<section class="page"><div class="wm" style="background-image:url(${tex})"></div>${head}<div class="body">${client}${prod}${wordsLine}${note}${remarks}${terms}${bill}${sign}</div>${foot}</section>`;
+    let out = `<section class="page"><div class="wm" style="background-image:url(${tex})"></div>${headOut}<div class="body">${client}${prod}${wordsLine}${note}${remarks}${terms}${bill}${sign}</div>${foot}</section>`;
 
     if (q.showBack) {
       const cols = window.RANGE.map(rg => `<div class="col${rg.key === p.key ? ' on' : ''}"><small>${esc(rg.small)}</small><h3>${esc(rg.title)}${rg.key === p.key ? '<em>THIS PAD</em>' : ''}</h3><ul>${rg.items.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul></div>`).join('');
@@ -323,9 +386,10 @@
         <div class="units">UNITS · JAIPUR · MUNDRA · PARBATSAR · DUBAI</div>
         <div class="range">${cols}</div>
         <div class="sketch"><div class="hd">SITE MEASUREMENT AND SKETCH<span>Area, sizes and site notes for this quotation</span></div><div class="grid">${esc(q.sketch)}</div></div>
-        <div class="contactb"><div><b>Call or WhatsApp</b><br>+91 93528 50707<br>+91 92515 54682<br>+91 78775 99998</div>
+        ${AP ? `<div class="contactb"><div><b>Your applicator</b><br>${esc(AP.firm)}<br>${esc(AP.person || '')}${AP.person ? '<br>' : ''}${esc(AP.phone || '')}</div>
+          <div><b>Products by</b><br>AMITEK<br>24/7 helpline ${esc(C.helpline)}</div><div><b>Website</b><br>www.amitekseamlessfloorings.com</div></div>` : `<div class="contactb"><div><b>Call or WhatsApp</b><br>+91 93528 50707<br>+91 92515 54682<br>+91 78775 99998</div>
           <div><b>Email</b><br>sales@amitekseamlessfloorings.com<br><b>Companies</b><br>APP Paint Chemicals Pvt. Ltd.<br>Amitek Seamless Floorings LLP</div>
-          <div><b>Website</b><br>www.amitekseamlessfloorings.com</div></div>${foot}</section>`;
+          <div><b>Website</b><br>www.amitekseamlessfloorings.com</div></div>`}${foot}</section>`;
     }
     return out;
   }
@@ -355,6 +419,12 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.multi) { const arr = get(t.dataset.multi); const i = arr.indexOf(t.value); if (t.checked && i < 0) arr.push(t.value); if (!t.checked && i >= 0) arr.splice(i, 1); changed(); }
+    if (t.id === 'appSel') {
+      q.appId = t.value; settings.lastApp = t.value; store(KEY_SET, settings);
+      if (q.noAuto && !quotes.some(x => x.id === q.id)) q.no = nextNo(q.pad);
+      renderForm(); changed(); return;
+    }
+    if (t.dataset.path === 'amitekLine') { settings.amitekLine = t.value; store(KEY_SET, settings); }
     if (t.dataset.row && t.tagName === 'SELECT') { const r = q.rows.find(x => x.id === t.dataset.row); r[t.dataset.k] = t.value; refreshItem(r.id); changed(); }
   });
   document.addEventListener('click', e => {
@@ -363,6 +433,18 @@
     if (t.dataset.clear) { const r = q.rows.find(x => x.id === t.dataset.clear); ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].forEach(k => r[k] = ''); renderItems(r.id); changed(); return; }
     if (t.dataset.del) { q.rows = q.rows.filter(x => x.id !== t.dataset.del); renderItems(); changed(); return; }
     if (t.id === 'addRow') { const r = blankRow({ custom: true }); q.rows.push(r); renderItems(r.id); changed(); const el = document.querySelector(`.item[data-id="${r.id}"] input`); el && el.focus(); return; }
+    if (t.dataset.mode) {
+      if (t.dataset.mode === q.mode) return;
+      q.mode = t.dataset.mode; settings.mode = q.mode; store(KEY_SET, settings);
+      if (q.mode === 'applicator' && !q.appId) q.appId = settings.lastApp && apps.some(x => x.id === settings.lastApp) ? settings.lastApp : (apps[0] ? apps[0].id : '');
+      if (q.noAuto && !quotes.some(x => x.id === q.id)) q.no = nextNo(q.pad);
+      renderForm(); changed(); return;
+    }
+    if (t.dataset.appedit) { openApplicator(t.dataset.appedit === 'new' ? null : t.dataset.appedit); return; }
+    if (t.id === 'btnHelp') {
+      const msg = `Namaste Amitek team, mujhe quotation banane mein madad chahiye.${q.no ? '\nQuotation: ' + q.no : ''}${appOf() ? '\nApplicator: ' + appOf().firm : ''}`;
+      window.open(`https://wa.me/${HELP_PHONE}?text=${encodeURIComponent(msg)}`, '_blank'); return;
+    }
     if (t.id === 'resetTerms') { q.terms = Object.assign({}, window.DEFAULT_TERMS); renderForm(); changed(); toast('Standard terms are back.'); return; }
   });
 
@@ -401,7 +483,13 @@
     q.updated = Date.now();
     const i = quotes.findIndex(x => x.id === q.id);
     if (i >= 0) quotes[i] = JSON.parse(JSON.stringify(q));
-    else { quotes.unshift(JSON.parse(JSON.stringify(q))); if (q.noAuto) { settings.seq++; store(KEY_SET, settings); } }
+    else {
+      quotes.unshift(JSON.parse(JSON.stringify(q)));
+      if (q.noAuto) {
+        const ap = q.mode === 'applicator' && appOf();
+        if (ap) { ap.seq = (ap.seq || 1) + 1; store(KEY_APPS, apps); } else if (q.mode !== 'applicator') { settings.seq++; store(KEY_SET, settings); }
+      }
+    }
     record('saved');
     if (store(KEY_QUOTES, quotes)) { dirty = false; $('#savedCount').textContent = quotes.length; if (!silent) toast('Quotation saved on this device.'); }
   }
@@ -412,7 +500,7 @@
       const items = list.map(x => {
         const prev = q; q = migrate(x); const t = totals(); q = prev;
         return `<div class="qitem"><span class="bar" style="background:${PAD[x.pad].accent}"></span>
-          <div><b>${esc(x.client.name || 'No client name')}</b><small>${esc(x.no)} · ${esc(PAD_SHORT[x.pad])} · ${esc((x.date || '').split('-').reverse().join('-'))} · ₹ ${money(t.total)}</small></div>
+          <div><b>${esc(x.client.name || 'No client name')}</b><small>${x.mode === 'applicator' && appOf(x) ? esc(appOf(x).firm) + ' · ' : ''}${esc(x.no)} · ${esc(PAD_SHORT[x.pad])} · ${esc((x.date || '').split('-').reverse().join('-'))} · ₹ ${money(t.total)}</small></div>
           <div class="acts"><button class="btn small" data-open="${x.id}">Open</button><button class="btn ghost small" data-copy="${x.id}">Copy</button><button class="btn danger small" data-rm="${x.id}">Delete</button></div></div>`;
       }).join('');
       $('#qlist').innerHTML = items || `<div class="empty">${quotes.length ? 'No quotation matches this search.' : 'No saved quotations yet. Fill one and press Save.'}</div>`;
@@ -430,7 +518,7 @@
       }
       if (b.dataset.copy) {
         const src = migrate(JSON.parse(JSON.stringify(quotes.find(x => x.id === b.dataset.copy))));
-        src.id = uid(); src.no = nextNo(src.pad); src.noAuto = true; src.date = today(); src.created = src.updated = Date.now();
+        src.id = uid(); src.no = nextNo(src.pad, src.mode, src.appId); src.noAuto = true; src.date = today(); src.created = src.updated = Date.now();
         q = src; dirty = true; closeModal(); loadIntoScreen(); toast('A copy is open with a new number. Press Save to keep it.');
       }
       if (b.dataset.rm) {
@@ -474,13 +562,58 @@
       closeModal(); renderForm(); changed(); toast('Settings saved.');
     });
   }
+  function openApplicator(id) {
+    const ap = id ? Object.assign({}, apps.find(x => x.id === id)) : { id: uid(), firm: '', person: '', phone: '', email: '', address: '', gstin: '', holder: '', bank: '', acno: '', ifsc: '', branch: '', upi: '', logo: '', prefix: '', seq: 1 };
+    const f = (label, k, o = {}) => `<div class="f${o.full ? ' full' : ''}"><label>${label}</label>${o.area ? `<textarea data-ap="${k}" rows="2">${esc(ap[k])}</textarea>` : `<input data-ap="${k}" value="${esc(ap[k])}"${o.mode ? ` inputmode="${o.mode}"` : ''}${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}>`}${o.help ? `<div class="help">${o.help}</div>` : ''}</div>`;
+    modal(`<div class="m-head"><div><h3>${id ? 'Edit applicator' : 'Add an applicator'}</h3><p class="sub">These details print on the quotation in place of Amitek’s. They are saved on this device.</p></div><button class="btn ghost small" data-close>Close</button></div>
+      <div class="grid2">
+        ${f('Firm or business name', 'firm', { full: true, ph: 'For example: Shree Ram Waterproofing Works' })}
+        ${f('Owner or contact person', 'person')}${f('Phone', 'phone', { mode: 'tel' })}
+        ${f('Email', 'email')}${f('GSTIN', 'gstin', { ph: 'Leave empty if not registered' })}
+        ${f('Business address', 'address', { area: true, full: true })}
+        <div class="f full"><label>Logo (optional)</label><div class="logo-pick"><span id="apLogoPrev">${ap.logo ? `<img src="${ap.logo}" alt="">` : 'No logo'}</span>
+          <label class="btn ghost small" style="cursor:pointer">Choose image<input type="file" id="apLogo" accept="image/*" hidden></label>
+          <button type="button" class="btn ghost small" id="apLogoRm">Remove</button></div><div class="help">A logo with a clear or white background looks best.</div></div>
+        <div class="grp-h full" style="margin:6px 0 0">Payment details for the client</div>
+        ${f('Account holder name', 'holder')}${f('Bank name', 'bank')}
+        ${f('Account number', 'acno', { mode: 'numeric' })}${f('IFSC', 'ifsc')}
+        ${f('Branch', 'branch')}${f('UPI ID', 'upi', { ph: 'name@bank' })}
+        <div class="grp-h full" style="margin:6px 0 0">Quotation number</div>
+        ${f('Number start', 'prefix', { ph: initials(ap.firm || 'QT'), help: 'Leave empty to use the first letters of the firm name.' })}
+        ${f('Next serial number', 'seq', { mode: 'numeric' })}
+      </div>
+      <div class="m-foot">${id ? '<button class="btn danger small" id="apDel">Delete applicator</button>' : ''}<button class="btn" id="apSave">Save applicator</button></div>`);
+    $('#apLogo').addEventListener('change', e => {
+      const file = e.target.files[0]; if (!file) return;
+      const img = new Image(); img.onload = () => {
+        const s = Math.min(1, 360 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        ap.logo = c.toDataURL('image/png'); $('#apLogoPrev').innerHTML = `<img src="${ap.logo}" alt="">`; URL.revokeObjectURL(img.src);
+      }; img.src = URL.createObjectURL(file);
+    });
+    $('#apLogoRm').addEventListener('click', () => { ap.logo = ''; $('#apLogoPrev').textContent = 'No logo'; });
+    $('#apSave').addEventListener('click', () => {
+      document.querySelectorAll('[data-ap]').forEach(i => { ap[i.dataset.ap] = i.value.trim(); });
+      if (!ap.firm) { toast('Please write the firm or business name.'); return; }
+      ap.seq = Math.max(1, parseInt(ap.seq, 10) || 1);
+      const i = apps.findIndex(x => x.id === ap.id); if (i >= 0) apps[i] = ap; else apps.push(ap);
+      store(KEY_APPS, apps);
+      q.appId = ap.id; settings.lastApp = ap.id; store(KEY_SET, settings);
+      if (q.noAuto && !quotes.some(x => x.id === q.id)) q.no = nextNo(q.pad);
+      closeModal(); renderForm(); changed(); toast('Applicator saved.');
+    });
+    const del = $('#apDel'); if (del) del.addEventListener('click', () => {
+      if (!confirm(`Delete ${ap.firm}? Saved quotations stay, but they will not show this applicator’s details any more.`)) return;
+      apps = apps.filter(x => x.id !== ap.id); store(KEY_APPS, apps); if (q.appId === ap.id) q.appId = ''; closeModal(); renderForm(); changed();
+    });
+  }
   function modal(html) { $('#modalBody').innerHTML = html; $('#modal').hidden = false; }
   function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveQuote(); } });
 
   /* ---------- PDF and WhatsApp ---------- */
-  const fileName = () => `Amitek_Quotation_${(q.no || 'draft').replace(/[^\w-]+/g, '-')}_${(q.client.name || 'client').replace(/[^\w-]+/g, '_').slice(0, 30)}.pdf`;
+  const fileName = () => `${q.mode === 'applicator' && appOf() ? appOf().firm.replace(/[^\w-]+/g, '_').slice(0, 24) : 'Amitek'}_Quotation_${(q.no || 'draft').replace(/[^\w-]+/g, '-')}_${(q.client.name || 'client').replace(/[^\w-]+/g, '_').slice(0, 30)}.pdf`;
   async function buildPdfBlob() {
     if (!window.html2pdf) throw new Error('The PDF maker did not load. Check the internet and try again, or use Print and choose "Save as PDF".');
     // html2pdf copies this element into its own hidden overlay, so it must not be placed off screen.
@@ -510,10 +643,11 @@
   function shareText() {
     const t = totals(); const p = PAD[q.pad];
     const lines = q.rows.filter(isUsed).map((r, i) => { const c = calc(r); return `${i + 1}. ${r.name}${c.qty != null ? ` – ${short(c.qty)} ${r.unit === 'kg' ? 'kg' : 'sq ft'}` : ''}${c.amt != null ? ` – ₹${money(c.amt)}` : ''}`; });
-    return [`*AMITEK – Quotation ${q.no}*`, `${p.title.charAt(0) + p.title.slice(1).toLowerCase()}`, q.client.name ? `Client: ${q.client.name}` : '', '',
+    const AP = q.mode === 'applicator' && appOf();
+    return [AP ? `*${AP.firm} – Quotation ${q.no}*` : `*AMITEK – Quotation ${q.no}*`, `${p.title.charAt(0) + p.title.slice(1).toLowerCase()}`, q.client.name ? `Client: ${q.client.name}` : '', '',
       ...lines, num(q.otherAmt) != null ? `Other expenses: ₹${money(num(q.otherAmt))}` : '', '',
       `Total without tax: ₹${money(t.sub)}`, `GST ${short(t.gst)}%: ₹${money(t.tax)}`, `*Total with tax: ₹${money(t.total)}*`, '',
-      q.coordName ? `${q.coordName}${q.coordPhone ? ' · ' + q.coordPhone : ''}` : '', `Amitek · 24/7 helpline ${window.COMPANY.helpline}`].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+      AP ? `${AP.person || AP.firm}${AP.phone ? ' · ' + AP.phone : ''}` : (q.coordName ? `${q.coordName}${q.coordPhone ? ' · ' + q.coordPhone : ''}` : ''), AP ? `${q.amitekLine || AMITEK_LINES[0]}` : `Amitek · 24/7 helpline ${window.COMPANY.helpline}`].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   }
   function sendWhatsApp() {
     let ph = (q.client.phone || '').replace(/\D/g, '');
@@ -540,6 +674,7 @@
       const job = {
         key: SHEET.key || '', action, at: new Date().toISOString(), device, ua: navigator.userAgent.slice(0, 160),
         quote: { id: q.id, no: q.no, pad: p.title, date: q.date, coordName: q.coordName, coordPhone: q.coordPhone,
+          mode: q.mode === 'applicator' ? 'Applicator' : 'Amitek', applicator: q.mode === 'applicator' && appOf() ? (({ firm, person, phone, email, gstin, address }) => ({ firm, person, phone, email, gstin, address }))(appOf()) : null,
           client: q.client, otherDesc: q.otherDesc, otherAmt: num(q.otherAmt), gst: t.gst, sub: t.sub, tax: t.tax, total: t.total,
           delivery: q.delivery, remarks: q.remarks, sketch: q.sketch, items }
       };

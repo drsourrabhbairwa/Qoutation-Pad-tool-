@@ -101,3 +101,11 @@
 }
 /* html2canvas measures text badly with tabular figures; plain figures look the same in the PDF. */
 .pdfmode, .pdfmode * { font-variant-numeric: normal !important; font-feature-settings: normal !important }
+/* applicator quotation header */
+.apphead { display: flex; align-items: center; gap: 4mm }
+.aplogo { flex: none; width: 17mm; height: 17mm; background: #fff; border-radius: 2mm; display: grid; place-items: center; padding: 1mm }
+.aplogo img { max-width: 100%; max-height: 100%; object-fit: contain }
+.apfirm { font-family: Montserrat, sans-serif; font-weight: 800; font-size: 15pt; line-height: 1.05; letter-spacing: .01em; max-width: 120mm }
+.apline { display: inline-flex; align-items: center; gap: 1.6mm; margin-top: 1.4mm; background: rgba(255,255,255,.16); border: .25mm solid rgba(255,255,255,.55); border-radius: 5mm; padding: .7mm 2.4mm .7mm 2mm; font-size: 6.8pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase }
+.apline img { height: 2.3mm; display: block }
+.apnote { font-size: 6.8pt; color: #26323E; text-align: center; margin: -.6mm 0 .6mm; font-style: italic }

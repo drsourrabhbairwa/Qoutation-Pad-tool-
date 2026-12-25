@@ -24,6 +24,17 @@ The salesperson fills the form on a phone or computer. The tool shows the quotat
 - **Print** prints the A4 pages (or "Save as PDF" from the print window).
 - Quotation numbers are made automatically, like `AMK/QP/WP/2612/001`. The start and the next serial number can be changed in **Settings**, where each salesperson also saves their name and number once.
 
+## Quotation for an applicator
+
+Choose **An applicator** under "Who gives this quotation?". Add the applicator's firm name, contact person, phone, GSTIN, address, logo and bank or UPI details once; after that they can be chosen from a list. The quotation then shows:
+- the applicator's name and logo at the top, with a line such as "Amitek Trained Applicator" (four wordings to choose from)
+- the applicator's billing and payment details instead of Amitek's
+- "Prepared by" with the applicator's name, and the applicator's signature line
+- the footer "This quotation is proudly made with Amitek" and the Amitek product helpline
+- a small line: "This quotation, the work and the bill are from (firm). Amitek makes the products named in it."
+
+The applicator gets a "Ask Amitek on WhatsApp" button for help. A link ending in `?mode=applicator` opens the tool straight in applicator mode, so it can be shared with applicators.
+
 ## Company record in Google Sheet
 
 When `js/config.js` has the Web app URL, every save, PDF, WhatsApp and print also sends a copy of the quotation to the company Google Sheet, quietly in the background. Nothing about it is shown in the tool. If the phone has no internet, the copy waits and is sent later.

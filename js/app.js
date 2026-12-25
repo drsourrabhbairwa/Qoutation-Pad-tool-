@@ -122,7 +122,7 @@
 
   function renderForm() {
     const p = PAD[q.pad];
-    const chips = (path, opts) => `<div class="chips">${opts.map(o => `<label><input type="checkbox" data-multi="${path}" value="${esc(o)}"${get(path).includes(o) ? ' checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
+    const chips = (path, opts) => `<div class="chips">${opts.map(o => `<label><input type="checkbox" data-multi="${path}" value="${esc(o)}"${get(path).includes(o) ? ' checked' : ''}><span class="box-i"></span>${esc(o)}</label>`).join('')}</div>`;
     let html = `
     <div class="card"><h2>Quotation <small>${esc(PAD_SHORT[q.pad])}</small></h2>
       <div class="grid2">

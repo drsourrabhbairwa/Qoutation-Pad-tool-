@@ -191,8 +191,8 @@ window.PADS = [
 window.COMPANY = {
   address: 'Amitek House, 148 Gautam Marg, Kasturba Nagar, Nirman Nagar, Ajmer Road, Jaipur, Rajasthan, India',
   phones: '+91 93528 50707, +91 88540 66666, +91 92515 54682, +91 93522 54008',
-  emails: 'sales@amitekinfra.com, sales@amitekseamlessfloorings.com',
-  webs: 'www.amitekseamlessfloorings.com, www.amitekinfra.com',
+  emails: 'sales@amitekseamlessfloorings.com',
+  webs: 'www.amitekseamlessfloorings.com',
   helpline: '+91 93528 50707',
   footer: 'AMITEK IS A GOVT RECOGNISED MANUFACTURER & STAR EXPORT HOUSE FOR SPECIALITY COATINGS',
   bank: { gstin: '08AAUCA9834F1Z4', acno: '510605010060598', ifsc: 'UBIN0551066', bank: 'Union Bank', branch: 'SSI Finance, Jaipur',

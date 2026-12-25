@@ -324,8 +324,8 @@
         <div class="range">${cols}</div>
         <div class="sketch"><div class="hd">SITE MEASUREMENT AND SKETCH<span>Area, sizes and site notes for this quotation</span></div><div class="grid">${esc(q.sketch)}</div></div>
         <div class="contactb"><div><b>Call or WhatsApp</b><br>+91 93528 50707<br>+91 92515 54682<br>+91 78775 99998</div>
-          <div><b>Email</b><br>sales@amitekinfra.com<br><b>Companies</b><br>APP Paint Chemicals Pvt. Ltd.<br>Amitek Seamless Floorings LLP</div>
-          <div><b>Websites</b><br>www.amitekinfra.com<br>www.amitekseamlessfloorings.com<br>www.apppaintchemicals.com</div></div>${foot}</section>`;
+          <div><b>Email</b><br>sales@amitekseamlessfloorings.com<br><b>Companies</b><br>APP Paint Chemicals Pvt. Ltd.<br>Amitek Seamless Floorings LLP</div>
+          <div><b>Website</b><br>www.amitekseamlessfloorings.com</div></div>${foot}</section>`;
     }
     return out;
   }

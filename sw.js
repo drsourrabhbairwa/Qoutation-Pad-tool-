@@ -1,6 +1,6 @@
 /* Keeps the app working without internet after the first visit. Bump VERSION when files change. */
-const VERSION = 'amk-qp-v1';
-const FILES = ['./', 'index.html', 'css/pad.css', 'css/app.css', 'js/data.js', 'js/app.js', 'manifest.json',
+const VERSION = 'amk-qp-v2';
+const FILES = ['./', 'index.html', 'css/pad.css', 'css/app.css', 'js/data.js', 'js/app.js', 'js/config.js', 'manifest.json',
   'assets/lime.jpg', 'assets/epoxy.jpg', 'assets/water.jpg', 'assets/logo-white.png', 'assets/icon.png', 'assets/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

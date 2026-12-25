@@ -381,7 +381,7 @@
     startNew(q.pad);
   });
   $('#btnSave').addEventListener('click', () => saveQuote());
-  $('#btnPrint').addEventListener('click', () => { renderPreview(true); setTimeout(() => window.print(), 150); });
+  $('#btnPrint').addEventListener('click', () => { renderPreview(true); record('print'); setTimeout(() => window.print(), 150); });
   $('#btnPdf').addEventListener('click', makePdf);
   $('#btnWa').addEventListener('click', sendWhatsApp);
   $('#btnList').addEventListener('click', openList);
@@ -402,6 +402,7 @@
     const i = quotes.findIndex(x => x.id === q.id);
     if (i >= 0) quotes[i] = JSON.parse(JSON.stringify(q));
     else { quotes.unshift(JSON.parse(JSON.stringify(q))); if (q.noAuto) { settings.seq++; store(KEY_SET, settings); } }
+    record('saved');
     if (store(KEY_QUOTES, quotes)) { dirty = false; $('#savedCount').textContent = quotes.length; if (!silent) toast('Quotation saved on this device.'); }
   }
   function openList() {
@@ -502,7 +503,7 @@
       if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer:coarse)').matches) {
         await navigator.share({ files: [file], title: 'Amitek Quotation ' + q.no, text: shareText() }).catch(() => {});
       } else download(blob, fileName());
-      if (dirty) saveQuote(true);
+      if (dirty) saveQuote(true); else record('pdf');
     } catch (err) { toast(err.message || 'Could not make the PDF.'); }
     finally { b.disabled = false; b.textContent = old; }
   }
@@ -517,17 +518,60 @@
   function sendWhatsApp() {
     let ph = (q.client.phone || '').replace(/\D/g, '');
     if (ph.length === 10) ph = '91' + ph;
+    record('whatsapp');
     window.open(`https://wa.me/${ph}?text=${encodeURIComponent(shareText())}`, '_blank');
     toast(ph ? 'WhatsApp opened with the summary. Use PDF to send the full quotation file.' : 'No client phone number, so choose the chat in WhatsApp.');
   }
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
   let toastTimer; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); }
 
+  /* ---------- company record (Google Sheet) ----------
+     Each save, PDF, WhatsApp or print sends a copy of the quotation to the company Google Sheet.
+     It runs quietly in the background. If there is no internet, it waits and sends later. */
+  const KEY_QUEUE = 'amk_qp_queue_v1', KEY_DEV = 'amk_qp_device_v1';
+  const SHEET = window.SHEET_CONFIG || {};
+  let device = localStorage.getItem(KEY_DEV);
+  if (!device) { device = 'D-' + uid().toUpperCase(); try { localStorage.setItem(KEY_DEV, device); } catch (e) {} }
+  function record(action) {
+    if (!SHEET.url) return;
+    try {
+      const t = totals(), p = PAD[q.pad];
+      const items = q.rows.filter(isUsed).map(r => { const c = calc(r); return { name: r.name, desc: r.desc, custom: !!r.custom, cov: c.cov, perkg: c.perkg, mat: c.mat, lab: c.lab, aps: c.aps, qty: c.qty, unit: r.unit === 'kg' ? 'kg' : 'sq ft', amt: c.amt }; });
+      const job = {
+        key: SHEET.key || '', action, at: new Date().toISOString(), device, ua: navigator.userAgent.slice(0, 160),
+        quote: { id: q.id, no: q.no, pad: p.title, date: q.date, coordName: q.coordName, coordPhone: q.coordPhone,
+          client: q.client, otherDesc: q.otherDesc, otherAmt: num(q.otherAmt), gst: t.gst, sub: t.sub, tax: t.tax, total: t.total,
+          delivery: q.delivery, remarks: q.remarks, sketch: q.sketch, items }
+      };
+      const queue = load(KEY_QUEUE, []); queue.push(job);
+      try { localStorage.setItem(KEY_QUEUE, JSON.stringify(queue.slice(-300))); } catch (e) {}
+      flush();
+    } catch (e) { /* never block the salesperson */ }
+  }
+  let flushing = false;
+  async function flush() {
+    if (!SHEET.url || flushing || !navigator.onLine) return;
+    flushing = true;
+    try {
+      let queue = load(KEY_QUEUE, []);
+      while (queue.length) {
+        // text/plain keeps this a "simple" request, which Google Apps Script accepts from any site.
+        await fetch(SHEET.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(queue[0]) });
+        queue = load(KEY_QUEUE, []); queue.shift();
+        try { localStorage.setItem(KEY_QUEUE, JSON.stringify(queue)); } catch (e) {}
+      }
+    } catch (e) { /* offline or blocked: try again later */ }
+    finally { flushing = false; }
+  }
+  window.addEventListener('online', flush);
+  setInterval(flush, 60000);
+
   /* ---------- start ---------- */
   const draft = load(KEY_DRAFT, null);
   if (draft && draft.pad && PAD[draft.pad]) { q = migrate(draft); dirty = !quotes.some(x => x.id === q.id && x.updated === q.updated); }
   else q = newQuote('designer');
   loadIntoScreen();
+  flush();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit());
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

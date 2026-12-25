@@ -24,6 +24,17 @@ The salesperson fills the form on a phone or computer. The tool shows the quotat
 - **Print** prints the A4 pages (or "Save as PDF" from the print window).
 - Quotation numbers are made automatically, like `AMK/QP/WP/2612/001`. The start and the next serial number can be changed in **Settings**, where each salesperson also saves their name and number once.
 
+## Company record in Google Sheet
+
+When `js/config.js` has the Web app URL, every save, PDF, WhatsApp and print also sends a copy of the quotation to the company Google Sheet, quietly in the background. Nothing about it is shown in the tool. If the phone has no internet, the copy waits and is sent later.
+
+The sheet has three tabs:
+- **Quotations** – one row per quotation with its latest numbers, coordinator, client and total
+- **Items** – one row per product of each quotation
+- **Activity** – one row for every save, PDF, WhatsApp and print, with time and coordinator
+
+Setup steps are in `apps-script/SETUP.md`.
+
 ## Important
 
 Quotations are saved **only in the browser on that device**. If the browser data is cleared, they are lost. Use **Saved → Backup** now and then, and keep the file safe. **Restore from backup** brings them back on any device.

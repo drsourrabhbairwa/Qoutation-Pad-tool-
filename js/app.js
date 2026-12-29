@@ -47,13 +47,25 @@
     return { cov, perkg, mat, matAuto, lab, aps, apsAuto, qty, amt, amtAuto };
   }
   const isUsed = r => ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].some(k => num(r[k]) != null) || (r.custom && r.name.trim() !== '');
+  /* Table columns of the printed quotation: [key, standard heading, width, can it be hidden] */
+  const COLS = [['sno', 'S. No.', 8], ['name', 'Product name and description', 0], ['cov', 'Coverage sq ft per kg', 14, 1], ['perkg', 'Per kg cost ₹', 15, 1],
+    ['mat', 'Per sq ft material cost ₹', 15, 1], ['lab', 'Per sq ft labour cost ₹', 15, 1], ['aps', 'Apply and supply cost per sq ft ₹', 16, 1], ['qty', 'Quantity kg / sq ft', 16], ['amt', 'Amount ₹', 21]];
+  const colOn = c => !(c[3] && q.cols[c[0]] && q.cols[c[0]].off);
+  const colName = c => (q.cols[c[0]] && (q.cols[c[0]].label || '').trim()) || c[1];
+  const copy = o => JSON.parse(JSON.stringify(o || {}));
+  function saveCols() { settings.cols = copy(q.cols); store(KEY_SET, settings); }
+
   function totals() {
     let sub = 0;
     q.rows.forEach(r => { const c = calc(r); if (c.amt != null) sub += c.amt; });
     const other = num(q.otherAmt); if (other != null) sub += other;
+    const gross = sub, dv = Math.max(0, num(q.discVal) || 0);
+    const disc = Math.round(Math.min(gross, q.discType === 'amt' ? dv : gross * Math.min(dv, 100) / 100) * 100) / 100;
+    sub = gross - disc;   // discount comes off before GST
+    const discLabel = 'Discount' + (q.discType === 'amt' ? '' : ' ' + short(Math.min(dv, 100)) + '%');
     const gst = num(q.gst) == null ? 0 : num(q.gst);
     const tax = sub * gst / 100;
-    return { sub, gst, tax, total: sub + tax };
+    return { gross, disc, discLabel, sub, gst, tax, total: sub + tax };
   }
 
   /* Indian number words, e.g. 1,25,000.50 -> One Lakh Twenty Five Thousand Rupees and Fifty Paise Only */
@@ -95,7 +107,7 @@
     return {
       id: uid(), pad: padKey, mode, appId, amitekLine: settings.amitekLine || AMITEK_LINES[0], no: nextNo(padKey, mode, appId), noAuto: true, date: today(), created: Date.now(), updated: Date.now(),
       client: { name: '', phone: '', email: '', billing: '', gstin: '', arch: '', archPhone: '', address: '', status: [], type: [] },
-      rows: makeRows(padKey), otherDesc: '', otherAmt: '', gst: settings.gst,
+      rows: makeRows(padKey), otherDesc: '', otherAmt: '', gst: settings.gst, discType: 'pct', discVal: '', cols: copy(settings.cols), certMark: true,
       delivery: '', remarks: '', sketch: '', terms: Object.assign({}, window.DEFAULT_TERMS),
       coordName: settings.coordName, coordPhone: settings.coordPhone, showBack: false, showAll: false
     };
@@ -106,6 +118,7 @@
     out.client = Object.assign(base.client, x.client || {});
     out.terms = Object.assign({}, window.DEFAULT_TERMS, x.terms || {});
     out.rows = (x.rows || base.rows).map(r => blankRow(r));
+    out.cols = copy(x.cols);   // old quotations keep the standard columns
     if (!x.mode) { out.mode = 'amitek'; out.appId = ''; }
     return out;
   }
@@ -174,9 +187,16 @@
         ${field('Other expenses (detail)', 'otherDesc', { ph: 'For example: transport, scaffolding' })}
         ${field('Other expenses amount ₹', 'otherAmt', { mode: 'decimal' })}
         ${field('GST %', 'gst', { mode: 'decimal' })}
+        <div class="f"><label>Discount (before GST)</label><div class="qty"><input data-path="discVal" inputmode="decimal" value="${esc(q.discVal)}" placeholder="No discount">
+          <select data-path="discType" aria-label="Discount type"><option value="pct"${q.discType !== 'amt' ? ' selected' : ''}>%</option><option value="amt"${q.discType === 'amt' ? ' selected' : ''}>₹</option></select></div></div>
       </div>
       ${p.note ? `<div class="howto" style="margin:12px 0 0">${esc(p.note)}</div>` : ''}
     </div>
+
+    <div class="card"><details class="colbox"><summary>Edit table columns</summary>
+      <div class="help">Change a heading, or untick a column to leave it off the client’s copy. Totals do not change. Your choice is kept for new quotations.</div>
+      ${COLS.map(c => `<div class="colrow"><input type="checkbox" data-colon="${c[0]}" aria-label="Show ${esc(c[1])}"${colOn(c) ? ' checked' : ''}${c[3] ? '' : ' disabled'}><input data-collabel="${c[0]}" value="${esc((q.cols[c[0]] || {}).label || '')}" placeholder="${esc(c[1])}" aria-label="Heading for ${esc(c[1])}"></div>`).join('')}
+      <button class="btn ghost small" id="resetCols" type="button">Use standard columns</button></details></div>
 
     <div class="card"><h2>Total</h2><div class="sum" id="sum"></div></div>
 
@@ -280,7 +300,7 @@
   function updateUsed() { const u = q.rows.filter(isUsed).length; const el = $('#usedCount'); if (el) el.textContent = u ? `${u} product${u > 1 ? 's' : ''} filled` : 'none filled yet'; }
   function renderSum() {
     const t = totals();
-    $('#sum').innerHTML = `<div>Total without tax</div><div>₹ ${money(t.sub)}</div><div>Add tax ${short(t.gst)}%</div><div>₹ ${money(t.tax)}</div>
+    $('#sum').innerHTML = `${t.disc ? `<div>Amount before discount</div><div>₹ ${money(t.gross)}</div><div>${esc(t.discLabel)}</div><div>− ₹ ${money(t.disc)}</div>` : ''}<div>Total without tax</div><div>₹ ${money(t.sub)}</div><div>Add tax ${short(t.gst)}%</div><div>₹ ${money(t.tax)}</div>
       <div class="big">Total with tax</div><div class="big">₹ ${money(t.total)}</div><div class="words">${t.total ? esc(words(t.total)) : ''}</div>`;
     $('#dockTotal').textContent = '₹ ' + money(t.total);
   }
@@ -322,26 +342,29 @@
 
     // product rows: only filled rows, unless "show all" is on
     const show = q.rows.filter(r => q.showAll || isUsed(r));
+    const cols = COLS.filter(colOn), nc = cols.length, has = k => cols.some(c => c[0] === k);
     let body = '', n = 0, lastGroup = -1;
     show.forEach(r => {
-      if (!r.custom && p.groups.length > 1 && r.group !== lastGroup) { body += `<tr class="grp"><td colspan="9">${esc(p.groups[r.group].name)}</td></tr>`; lastGroup = r.group; }
+      if (!r.custom && p.groups.length > 1 && r.group !== lastGroup) { body += `<tr class="grp"><td colspan="${nc}">${esc(p.groups[r.group].name)}</td></tr>`; lastGroup = r.group; }
       const c = calc(r); n++;
-      const cell = (v, extra) => `<td class="r${extra || ''}">${v == null ? '' : money(v)}</td>`;
+      const cell = (k, v, extra) => has(k) ? `<td class="r${extra || ''}">${v == null ? '' : money(v)}</td>` : '';
       body += `<tr><td class="n">${n}</td><td class="p"><b>${esc(r.name)}</b>${r.desc ? `<small>${esc(r.desc)}</small>` : ''}</td>
-        <td class="r">${c.cov == null ? '' : short(c.cov)}</td>${cell(c.perkg)}${cell(c.mat)}${cell(c.lab)}${cell(c.aps)}
-        <td class="r">${c.qty == null ? '' : short(c.qty) + `<u>${r.unit === 'kg' ? 'kg' : 'sq ft'}</u>`}</td>${cell(c.amt, ' a')}</tr>`;
+        ${has('cov') ? `<td class="r">${c.cov == null ? '' : short(c.cov)}</td>` : ''}${cell('perkg', c.perkg)}${cell('mat', c.mat)}${cell('lab', c.lab)}${cell('aps', c.aps)}
+        <td class="r">${c.qty == null ? '' : short(c.qty) + `<u>${r.unit === 'kg' ? 'kg' : 'sq ft'}</u>`}</td>${cell('amt', c.amt, ' a')}</tr>`;
     });
-    if (!show.length) body += `<tr><td class="n">1</td><td class="p" colspan="8" style="color:#8C99A6">Fill a product in the form to see it here.</td></tr>`;
+    if (!show.length) body += `<tr><td class="n">1</td><td class="p" colspan="${nc - 1}" style="color:#8C99A6">Fill a product in the form to see it here.</td></tr>`;
     if (q.otherDesc || num(q.otherAmt) != null) {
-      n++; body += `<tr><td class="n">${n}</td><td class="p"><b>Other expenses</b>${q.otherDesc ? `<small>${esc(q.otherDesc)}</small>` : ''}</td><td></td><td></td><td></td><td></td><td></td><td></td><td class="r a">${money(num(q.otherAmt))}</td></tr>`;
+      n++; body += `<tr><td class="n">${n}</td><td class="p"><b>Other expenses</b>${q.otherDesc ? `<small>${esc(q.otherDesc)}</small>` : ''}</td>${'<td></td>'.repeat(nc - 3)}<td class="r a">${money(num(q.otherAmt))}</td></tr>`;
     }
+    const totRow = (label, val, cls) => `<tr class="tot${cls || ''}"><td colspan="${nc - 2}">${label}</td><td class="r" colspan="2">${val}</td></tr>`;
     const prod = `<div class="box"><table class="prod">
-      <colgroup><col style="width:8mm"><col><col style="width:14mm"><col style="width:15mm"><col style="width:15mm"><col style="width:15mm"><col style="width:16mm"><col style="width:16mm"><col style="width:21mm"></colgroup>
-      <tr><th>S. No.</th><th>Product name and description</th><th>Coverage sq ft per kg</th><th>Per kg cost ₹</th><th>Per sq ft material cost ₹</th><th>Per sq ft labour cost ₹</th><th>Apply and supply cost per sq ft ₹</th><th>Quantity kg / sq ft</th><th>Amount ₹</th></tr>
+      <colgroup>${cols.map(c => c[2] ? `<col style="width:${c[2]}mm">` : '<col>').join('')}</colgroup>
+      <tr>${cols.map(c => `<th>${esc(colName(c))}</th>`).join('')}</tr>
       ${body}
-      <tr class="tot"><td colspan="6">Total without tax</td><td class="r" colspan="3">₹ ${money(t.sub)}</td></tr>
-      <tr class="tot"><td colspan="6">Add tax ${short(t.gst)}%</td><td class="r" colspan="3">₹ ${money(t.tax)}</td></tr>
-      <tr class="tot big"><td colspan="6">Total with tax</td><td class="r" colspan="3">₹ ${money(t.total)}</td></tr></table></div>`;
+      ${t.disc ? totRow('Amount before discount', '₹ ' + money(t.gross)) + totRow(esc(t.discLabel), '− ₹ ' + money(t.disc), ' disc') : ''}
+      ${totRow('Total without tax', '₹ ' + money(t.sub))}
+      ${totRow('Add tax ' + short(t.gst) + '%', '₹ ' + money(t.tax))}
+      ${totRow('Total with tax', '₹ ' + money(t.total), ' big')}</table></div>`;
     const wordsLine = t.total ? `<div class="inwords"><b>In words:</b> ${esc(words(t.total))}</div>` : '';
     const note = p.note ? `<div class="note">${esc(p.note)}</div>` : '';
     const remarks = q.remarks.trim() ? `<div class="remarks"><b>Remarks: </b>${esc(q.remarks)}</div>` : '';
@@ -375,7 +398,7 @@
     const sign = AP ? `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Prepared by</b><div>Name:<em>${esc(AP.person || AP.firm)}</em></div><div>Number:<em>${esc(AP.phone)}</em></div></div>
       <div class="line">${esc(AP.firm)}<small>Signature</small></div><div class="line">Client acceptance<small>Stamp and signature</small></div></div>` : `<div class="sign"><div class="bc"><b style="font-size:7.8pt">Business Coordinator</b><div>Name:<em>${esc(q.coordName)}</em></div><div>Number:<em>${esc(q.coordPhone)}</em></div></div>
       <div class="line">Business Coordinator<small>Signature</small></div><div class="line">Client acceptance<small>Stamp and signature</small></div></div>`;
-    let out = `<section class="page"><div class="wm" style="background-image:url(${tex})"></div>${headOut}<div class="body">${client}${prod}${wordsLine}${note}${remarks}${terms}${bill}${sign}</div>${foot}</section>`;
+    let out = `<section class="page"><div class="wm" style="background-image:url(${tex})"></div>${headOut}${!AP && q.certMark !== false ? `<div class="certmark" aria-hidden="true"><div><small>GOVT RECOGNISED</small><b>STAR EXPORT HOUSE</b><small>MANUFACTURER OF SPECIALITY COATINGS</small></div></div>` : ''}<div class="body">${client}${prod}${wordsLine}${note}${remarks}${terms}${bill}${sign}</div>${foot}</section>`;
 
     if (q.showBack) {
       const cols = window.RANGE.map(rg => `<div class="col${rg.key === p.key ? ' on' : ''}"><small>${esc(rg.small)}</small><h3>${esc(rg.title)}${rg.key === p.key ? '<em>THIS PAD</em>' : ''}</h3><ul>${rg.items.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul></div>`).join('');
@@ -413,11 +436,13 @@
 
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.dataset.collabel) { (q.cols[t.dataset.collabel] = q.cols[t.dataset.collabel] || {}).label = t.value; saveCols(); changed(); return; }
     if (t.dataset.path) { set(t.dataset.path, t.value); if (t.dataset.path === 'no') q.noAuto = false; changed(); return; }
     if (t.dataset.row) { const r = q.rows.find(x => x.id === t.dataset.row); r[t.dataset.k] = t.value; refreshItem(r.id); updateUsed(); changed(); }
   });
   document.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.colon) { (q.cols[t.dataset.colon] = q.cols[t.dataset.colon] || {}).off = !t.checked; saveCols(); changed(); return; }
     if (t.dataset.multi) { const arr = get(t.dataset.multi); const i = arr.indexOf(t.value); if (t.checked && i < 0) arr.push(t.value); if (!t.checked && i >= 0) arr.splice(i, 1); changed(); }
     if (t.id === 'appSel') {
       q.appId = t.value; settings.lastApp = t.value; store(KEY_SET, settings);
@@ -432,6 +457,7 @@
     if (t.dataset.toggle) { const el = t.closest('.item'); el.classList.toggle('open'); if (el.classList.contains('open')) { const f = el.querySelector('input'); f && setTimeout(() => f.focus({ preventScroll: true }), 30); } return; }
     if (t.dataset.clear) { const r = q.rows.find(x => x.id === t.dataset.clear); ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].forEach(k => r[k] = ''); renderItems(r.id); changed(); return; }
     if (t.dataset.del) { q.rows = q.rows.filter(x => x.id !== t.dataset.del); renderItems(); changed(); return; }
+    if (t.id === 'resetCols') { q.cols = {}; saveCols(); renderForm(); document.querySelector('.colbox').open = true; changed(); return; }
     if (t.id === 'addRow') { const r = blankRow({ custom: true }); q.rows.push(r); renderItems(r.id); changed(); const el = document.querySelector(`.item[data-id="${r.id}"] input`); el && el.focus(); return; }
     if (t.dataset.mode) {
       if (t.dataset.mode === q.mode) return;
@@ -458,6 +484,7 @@
   });
   $('#optBack').addEventListener('change', e => { q.showBack = e.target.checked; changed(); });
   $('#optAll').addEventListener('change', e => { q.showAll = e.target.checked; changed(); });
+  $('#optCert').addEventListener('change', e => { q.certMark = e.target.checked; changed(); });
   $('#btnNew').addEventListener('click', () => {
     if (dirty && q.rows.some(isUsed) && !confirm('Start a new quotation? Changes that are not saved will be lost.')) return;
     startNew(q.pad);
@@ -476,7 +503,7 @@
   /* ---------- save / open ---------- */
   function startNew(padKey) { q = newQuote(padKey); dirty = false; store(KEY_DRAFT, q); loadIntoScreen(); }
   function loadIntoScreen() {
-    applyTheme(); renderForm(); $('#optBack').checked = !!q.showBack; $('#optAll').checked = !!q.showAll; renderPreview(true);
+    applyTheme(); renderForm(); $('#optBack').checked = !!q.showBack; $('#optAll').checked = !!q.showAll; $('#optCert').checked = q.certMark !== false; renderPreview(true);
     $('#savedCount').textContent = quotes.length; window.scrollTo({ top: 0 });
   }
   function saveQuote(silent) {
@@ -646,7 +673,7 @@
     const AP = q.mode === 'applicator' && appOf();
     return [AP ? `*${AP.firm} – Quotation ${q.no}*` : `*AMITEK – Quotation ${q.no}*`, `${p.title.charAt(0) + p.title.slice(1).toLowerCase()}`, q.client.name ? `Client: ${q.client.name}` : '', '',
       ...lines, num(q.otherAmt) != null ? `Other expenses: ₹${money(num(q.otherAmt))}` : '', '',
-      `Total without tax: ₹${money(t.sub)}`, `GST ${short(t.gst)}%: ₹${money(t.tax)}`, `*Total with tax: ₹${money(t.total)}*`, '',
+      t.disc ? `${t.discLabel}: − ₹${money(t.disc)}` : '', `Total without tax: ₹${money(t.sub)}`, `GST ${short(t.gst)}%: ₹${money(t.tax)}`, `*Total with tax: ₹${money(t.total)}*`, '',
       AP ? `${AP.person || AP.firm}${AP.phone ? ' · ' + AP.phone : ''}` : (q.coordName ? `${q.coordName}${q.coordPhone ? ' · ' + q.coordPhone : ''}` : ''), AP ? `${q.amitekLine || AMITEK_LINES[0]}` : `Amitek · 24/7 helpline ${window.COMPANY.helpline}`].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   }
   function sendWhatsApp() {
@@ -675,7 +702,7 @@
         key: SHEET.key || '', action, at: new Date().toISOString(), device, ua: navigator.userAgent.slice(0, 160),
         quote: { id: q.id, no: q.no, pad: p.title, date: q.date, coordName: q.coordName, coordPhone: q.coordPhone,
           mode: q.mode === 'applicator' ? 'Applicator' : 'Amitek', applicator: q.mode === 'applicator' && appOf() ? (({ firm, person, phone, email, gstin, address }) => ({ firm, person, phone, email, gstin, address }))(appOf()) : null,
-          client: q.client, otherDesc: q.otherDesc, otherAmt: num(q.otherAmt), gst: t.gst, sub: t.sub, tax: t.tax, total: t.total,
+          client: q.client, otherDesc: q.otherDesc, otherAmt: num(q.otherAmt), gst: t.gst, gross: t.gross, discount: t.disc, discountNote: t.disc ? t.discLabel : '', sub: t.sub, tax: t.tax, total: t.total,
           delivery: q.delivery, remarks: q.remarks, sketch: q.sketch, items }
       };
       const queue = load(KEY_QUEUE, []); queue.push(job);

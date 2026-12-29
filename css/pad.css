@@ -109,3 +109,10 @@
 .apline { display: inline-flex; align-items: center; gap: 1.6mm; margin-top: 1.4mm; background: rgba(255,255,255,.16); border: .25mm solid rgba(255,255,255,.55); border-radius: 5mm; padding: .7mm 2.4mm .7mm 2mm; font-size: 6.8pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase }
 .apline img { height: 2.3mm; display: block }
 .apnote { font-size: 6.8pt; color: #26323E; text-align: center; margin: -.6mm 0 .6mm; font-style: italic }
+
+/* Certificate watermark: a faint seal over the middle of the page */
+.certmark { position: absolute; left: 0; right: 0; top: 128mm; display: flex; justify-content: center; z-index: 3; pointer-events: none }
+.certmark div { transform: rotate(-24deg); border: 1.4mm double var(--acc); border-radius: 4mm; padding: 5mm 10mm; text-align: center; color: var(--acc); opacity: .09 }
+.certmark small { display: block; font: 700 11pt Montserrat, Arial, sans-serif; letter-spacing: .28em }
+.certmark b { display: block; font: 800 30pt Montserrat, Arial, sans-serif; letter-spacing: .04em; margin: 1.5mm 0; white-space: nowrap }
+.prod tr.tot.disc td { color: var(--acc) }

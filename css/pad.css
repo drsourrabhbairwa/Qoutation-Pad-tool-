@@ -116,3 +116,6 @@
 .certmark small { display: block; font: 700 11pt Montserrat, Arial, sans-serif; letter-spacing: .28em }
 .certmark b { display: block; font: 800 30pt Montserrat, Arial, sans-serif; letter-spacing: .04em; margin: 1.5mm 0; white-space: nowrap }
 .prod tr.tot.disc td { color: var(--acc) }
+
+/* one pack list per line in the remarks */
+.remarks { white-space: pre-line }

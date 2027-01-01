@@ -18,7 +18,7 @@ const TABS = {
     'Site address', 'Site status', 'Site type', 'Products', 'Other expenses', 'Total without tax', 'GST %', 'Tax',
     'Total with tax', 'Delivery schedule', 'Remarks', 'Site notes', 'First sent', 'Last updated', 'Last action',
     'Times sent', 'Device', 'Given by', 'Applicator firm', 'Applicator person', 'Applicator phone', 'Applicator GSTIN',
-    'Applicator address'],
+    'Applicator address', 'Amount before discount', 'Discount', 'Discount note'],
   Items: ['Quotation ID', 'Quotation No.', 'Coordinator', 'Client name', 'Pad', 'S. No.', 'Product', 'Description',
     'Coverage sq ft per kg', 'Per kg cost', 'Material per sq ft', 'Labour per sq ft', 'Apply and supply per sq ft',
     'Quantity', 'Unit', 'Amount', 'Last updated'],
@@ -50,7 +50,8 @@ function doPost(e) {
       items.map(i => i.name + (i.qty != null ? ' (' + i.qty + ' ' + i.unit + ')' : '')).join('; '),
       qt.otherAmt, qt.sub, qt.gst, qt.tax, qt.total, qt.delivery, qt.remarks, qt.sketch,
       old ? old[25] : when, when, job.action, old ? (Number(old[28]) || 0) + 1 : 1, job.device,
-      qt.mode || 'Amitek', ap.firm, ap.person, ap.phone, ap.gstin, ap.address];
+      qt.mode || 'Amitek', ap.firm, ap.person, ap.phone, ap.gstin, ap.address,
+      qt.gross, qt.discount, qt.discountNote];
     if (at >= 0) sh.getRange(at + 2, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
 

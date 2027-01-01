@@ -175,3 +175,16 @@ button, input, select, textarea { font: inherit; color: inherit }
 .colrow { display: flex; gap: 10px; align-items: center; margin-bottom: 6px }
 .colrow input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--acc); flex: none }
 .colrow input:not([type=checkbox]) { flex: 1; min-width: 0; min-height: 40px; border: 1px solid #C9D1D8; border-radius: 7px; padding: 8px 10px; font: inherit }
+
+/* Bucket calculator */
+.bk-row { display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-top: 10px; flex-wrap: wrap }
+.bk-n { min-width: 58px; text-align: center; font: 800 26px/1.05 Montserrat, sans-serif; color: var(--acc) }
+.bk-n small { display: block; font: 600 11px Inter, sans-serif; color: var(--ink2) }
+.bk-t { flex: 1; min-width: 160px; line-height: 1.45 }
+.bk-t b, .bk-t span, .bk-t small { display: block }
+.bk-t span { font-weight: 700; color: var(--acc); font-variant-numeric: tabular-nums }
+.bk-t small { font-size: 11.5px; color: var(--ink2) }
+.bk-row select { border: 1px solid #C9D1D8; border-radius: 7px; padding: 6px 8px; min-height: 36px; font: inherit; font-size: 12.5px; background: #fff }
+.bk-empty, .bk-note { font-size: 12px; color: var(--ink2); margin-top: 10px; line-height: 1.5 }
+.packs { margin-top: 10px; font-size: 12.5px; line-height: 1.5; background: var(--tint2); border-radius: 8px; padding: 8px 10px }
+.packs:empty { display: none }

@@ -84,6 +84,112 @@
     return 'Rupees ' + conv(rs) + (ps ? ' and ' + two(ps) + ' Paise' : '') + ' Only';
   }
 
+  /* ---------- bucket calculator ---------- */
+  const PACKS = window.PACKS || [];
+  const OTHER = 'other';
+  const padSpecs = () => PACKS.filter(s => s.pad === q.pad);
+  const specFor = r => padSpecs().find(s => s.name === r.name);
+  function calcKey() {
+    const list = padSpecs();
+    if (q.calc.key === OTHER || list.some(s => s.name === q.calc.key)) return q.calc.key;
+    const used = q.rows.find(r => isUsed(r) && specFor(r));
+    return used ? used.name : list.length ? list[0].name : OTHER;
+  }
+  function calcSpec() {
+    const key = calcKey();
+    if (key !== OTHER) return padSpecs().find(s => s.name === key);
+    const kg = num(q.calc.kg), cov = num(q.calc.cov);
+    return { name: 'Other product', parts: kg > 0 && cov > 0 ? [{ name: 'Material', unit: 'pack', sizes: [[kg, kg * cov]] }] : [] };
+  }
+  const wasteFor = s => Math.max(0, num(q.calc.waste) != null ? num(q.calc.waste) : (s.waste || 0));
+
+  /* Fewest packs, taking at most 10% more material than the tightest mix of pack sizes. */
+  function bestMix(sizes, needKg) {
+    const target = Math.max(1, Math.ceil(needKg - 1e-6)), top = Math.ceil((target + Math.max(...sizes)) * 1.1) + 1;
+    const count = new Array(top + 1).fill(Infinity), last = []; count[0] = 0;
+    for (let t = 1; t <= top; t++) for (const s of sizes) if (t >= s && count[t - s] + 1 < count[t]) { count[t] = count[t - s] + 1; last[t] = s; }
+    let tight = target; while (count[tight] === Infinity) tight++;
+    let pick = tight; for (let t = tight; t <= tight * 1.1; t++) if (count[t] < count[pick]) pick = t;
+    const mix = {}; for (let t = pick; t > 0; t -= last[t]) mix[last[t]] = (mix[last[t]] || 0) + 1;
+    return Object.keys(mix).map(Number).sort((a, b) => b - a).map(kg => ({ kg, n: mix[kg] }));
+  }
+  /* Packs of one part, for a need in kg */
+  function packKg(part, needKg) {
+    const all = part.sizes.map(s => s[0]), chosen = num(q.calc.pick[part.name]);
+    const sizes = all.includes(chosen) ? [chosen] : all;
+    const list = sizes.length === 1 ? [{ kg: sizes[0], n: Math.max(1, Math.ceil(needKg / sizes[0] - 1e-6)) }] : bestMix(sizes, needKg);
+    return { part, list, need: needKg, get: Math.round(list.reduce((a, x) => a + x.kg * x.n, 0) * 100) / 100, count: list.reduce((a, x) => a + x.n, 0) };
+  }
+  function packArea(part, area) {
+    const [kg, sqft] = part.sizes[part.sizes.length - 1];   // the biggest pack has the most exact coverage
+    return packKg(part, area * kg / sqft);
+  }
+  const packText = res => res.list.map(x => `${x.n} × ${short(x.kg)} kg`).join(' + ') + ` ${res.part.unit}${res.count > 1 ? 's' : ''}`;
+  const partsOf = s => s.parts.filter(p => !p.uv || q.calc.uv);
+
+  function calcResult() {
+    const s = calcSpec(), base = num(s.dose ? q.calc.cement : q.calc.area);
+    if (!s.parts.length || !(base > 0) || base > 1000000) return null;
+    const parts = partsOf(s).map(p => s.dose ? packKg(p, base * s.dose) : packArea(p, base * (1 + wasteFor(s) / 100)));
+    return { s, base, parts };
+  }
+  /* The small "packs" line inside a filled product row */
+  function rowPacks(r) {
+    const s = specFor(r), qty = num(r.qty);
+    if (!s || !(qty > 0) || qty > 1000000) return '';
+    let list;
+    if (r.unit === 'kg') { if (s.parts.length !== 1) return ''; list = [packKg(s.parts[0], qty)]; }
+    else { if (s.dose) return ''; list = partsOf(s).map(p => packArea(p, qty * (1 + wasteFor(s) / 100))); }
+    return '<b>Packs needed:</b> ' + list.map(x => esc((list.length > 1 ? x.part.name + ': ' : '') + packText(x)) + (r.unit === 'kg' && x.get > qty ? ` (client gets ${short(x.get)} kg)` : '')).join(' · ');
+  }
+  function bucketCard() {
+    const key = calcKey(), s = calcSpec(), list = padSpecs();
+    const input = (label, k, ph) => `<div class="f"><label>${label}</label><input data-calc="${k}" inputmode="decimal" value="${esc(q.calc[k])}" placeholder="${esc(ph || '')}"></div>`;
+    return `<h2>Bucket calculator <small>How many packs for this site?</small></h2>
+      <div class="f" style="margin-bottom:12px"><label>Product or system</label><select data-calc="key">
+        ${list.map(x => `<option${x.name === key ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
+        <option value="${OTHER}"${key === OTHER ? ' selected' : ''}>Other product (type the pack yourself)</option></select>
+        ${list.length ? '' : '<div class="help">Pack sizes of these products are not in the price sheet yet. Type them below if you know them.</div>'}</div>
+      <div class="grid2">
+        ${s.dose ? input('Cement used on site (kg)', 'cement', 'For example: 500') : input('Area of the site (sq ft)', 'area', 'For example: 1000')}
+        ${s.dose ? '' : input('Wastage %', 'waste', String(s.waste || 0))}
+        ${key === OTHER ? input('One pack has (kg)', 'kg') + input('Coverage (sq ft per kg)', 'cov') : ''}
+      </div>
+      ${s.parts.some(p => p.uv) ? `<label class="tog" style="margin-top:10px"><input type="checkbox" data-calc="uv"${q.calc.uv ? ' checked' : ''}> Outdoor floor: add the UV-resistant sealer</label>` : ''}
+      <div id="bkOut">${bucketOut()}</div>`;
+  }
+  function bucketOut() {
+    const res = calcResult(), s = calcSpec();
+    if (!res) return `<div class="help bk-empty">${s.dose ? 'Type the cement weight to see the packs. Crete Bond is 1% of the cement.' : 'Type the area to see how many packs are needed.'}</div>`;
+    const rows = res.parts.map(x => `<div class="bk-row"><div class="bk-n">${x.count}<small>${esc(x.part.unit)}${x.count > 1 ? 's' : ''}</small></div>
+      <div class="bk-t"><b>${esc(x.part.name)}</b><span>${esc(packText(x))}</span>
+        <small>Needed ${short(x.need)} kg · Client buys ${short(x.get)} kg (full packs only)${x.part.info ? ' · ' + esc(x.part.info) : ''}</small></div>
+      ${x.part.sizes.length > 1 ? `<select data-pick="${esc(x.part.name)}" aria-label="Pack size for ${esc(x.part.name)}"><option value="">Best mix</option>${x.part.sizes.map(z => `<option value="${z[0]}"${num(q.calc.pick[x.part.name]) === z[0] ? ' selected' : ''}>${z[0]} kg only</option>`).join('')}</select>` : ''}</div>`).join('');
+    return `${rows}${s.note ? `<div class="help bk-note">${esc(s.note)}</div>` : ''}
+      <button class="btn small" id="bkAdd" type="button" style="margin-top:10px">Add these packs to the quotation</button>
+      <div class="help bk-note">The pack list goes into the remarks. For a “material only” product, the quantity in kg is also filled.</div>`;
+  }
+  function renderBuckets() { const el = $('#bkOut'); if (el) el.innerHTML = bucketOut(); }
+  function setCalc(k, v) {
+    q.calc[k] = v;
+    if (k === 'key') { q.calc.pick = {}; q.calc.waste = ''; $('#bkCard').innerHTML = bucketCard(); }
+    else renderBuckets();
+    q.rows.forEach(r => refreshItem(r.id));
+    changed();
+  }
+  function addPacks() {
+    const res = calcResult(); if (!res) return;
+    const title = res.s.name, head = `Packs for ${title} (`;
+    const line = head + `${short(res.base)} ${res.s.dose ? 'kg cement' : 'sq ft'}): ` + res.parts.map(x => `${x.part.name} ${packText(x)}`).join('; ') + '.';
+    q.remarks = q.remarks.split('\n').filter(l => l.trim() && !l.startsWith(head)).concat(line).join('\n');
+    const row = q.rows.find(r => r.name === title);
+    if (row && q.pad === 'waterproofing' && row.group === 1 && res.parts.length === 1) {   // material-only products
+      const x = res.parts[0], z = x.part.sizes[x.part.sizes.length - 1];
+      row.unit = 'kg'; row.qty = String(x.get); if (z[1]) row.cov = String(Math.round(z[1] / z[0] * 100) / 100);
+    }
+    renderForm(); changed(); toast('Pack list added to the quotation.');
+  }
+
   /* ---------- quotation object ---------- */
   function makeRows(padKey) {
     const rows = [];
@@ -108,6 +214,7 @@
       id: uid(), pad: padKey, mode, appId, amitekLine: settings.amitekLine || AMITEK_LINES[0], no: nextNo(padKey, mode, appId), noAuto: true, date: today(), created: Date.now(), updated: Date.now(),
       client: { name: '', phone: '', email: '', billing: '', gstin: '', arch: '', archPhone: '', address: '', status: [], type: [] },
       rows: makeRows(padKey), otherDesc: '', otherAmt: '', gst: settings.gst, discType: 'pct', discVal: '', cols: copy(settings.cols), certMark: true,
+      calc: { key: '', area: '', waste: '', cement: '', kg: '', cov: '', uv: false, pick: {} },
       delivery: '', remarks: '', sketch: '', terms: Object.assign({}, window.DEFAULT_TERMS),
       coordName: settings.coordName, coordPhone: settings.coordPhone, showBack: false, showAll: false
     };
@@ -176,6 +283,8 @@
         <div class="f full"><label>Site status</label>${chips('client.status', ['Under construction (UCS)', 'Ready / existing site'])}</div>
         <div class="f full"><label>Site type</label>${chips('client.type', ['Residential', 'Commercial', 'Industrial'])}</div>
       </div></div>
+
+    <div class="card" id="bkCard">${bucketCard()}</div>
 
     <div class="card"><h2>Products and rates <small id="usedCount"></small></h2>
       <div class="howto">Tap a product to fill its rates. <b>Per sq ft material cost</b> = per kg cost ÷ coverage. <b>Apply and supply cost</b> = material + labour.
@@ -282,6 +391,7 @@
             <select data-row="${r.id}" data-k="unit"><option value="sqft"${r.unit === 'sqft' ? ' selected' : ''}>sq ft</option><option value="kg"${r.unit === 'kg' ? ' selected' : ''}>kg</option></select></div></div>
           ${numF('Amount ₹', 'amt', c.amtAuto ? c.amt : null)}
         </div>
+        <div class="packs" data-packs="${r.id}">${rowPacks(r)}</div>
         <div class="row-act"><span>${r.unit === 'kg' ? 'Amount uses the per kg cost.' : 'Amount uses the apply and supply cost.'}</span>
           <span><button class="btn ghost small" data-clear="${r.id}" type="button">Clear</button>${r.custom ? ` <button class="btn danger small" data-del="${r.id}" type="button">Remove</button>` : ''}</span></div>
       </div></div>`;
@@ -291,6 +401,7 @@
     const el = document.querySelector(`.item[data-id="${id}"]`); if (!el) return;
     const c = calc(r);
     el.classList.toggle('used', isUsed(r));
+    el.querySelector(`[data-packs="${id}"]`).innerHTML = rowPacks(r);
     el.querySelector(`[data-amt="${id}"]`).textContent = c.amt != null ? '₹ ' + money(c.amt) : '';
     const ph = (k, auto, isAuto) => { const inp = el.querySelector(`input[data-k="${k}"]`); if (inp) inp.placeholder = isAuto && auto != null ? short(auto) + ' (auto)' : ''; };
     ph('mat', c.mat, c.matAuto); ph('aps', c.aps, c.apsAuto); ph('amt', c.amt, c.amtAuto);
@@ -436,12 +547,15 @@
 
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.dataset.calc) { if (t.type !== 'checkbox' && t.tagName !== 'SELECT') setCalc(t.dataset.calc, t.value); return; }
     if (t.dataset.collabel) { (q.cols[t.dataset.collabel] = q.cols[t.dataset.collabel] || {}).label = t.value; saveCols(); changed(); return; }
     if (t.dataset.path) { set(t.dataset.path, t.value); if (t.dataset.path === 'no') q.noAuto = false; changed(); return; }
     if (t.dataset.row) { const r = q.rows.find(x => x.id === t.dataset.row); r[t.dataset.k] = t.value; refreshItem(r.id); updateUsed(); changed(); }
   });
   document.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.calc && (t.type === 'checkbox' || t.tagName === 'SELECT')) { setCalc(t.dataset.calc, t.type === 'checkbox' ? t.checked : t.value); return; }
+    if (t.dataset.pick) { q.calc.pick[t.dataset.pick] = t.value; renderBuckets(); q.rows.forEach(r => refreshItem(r.id)); changed(); return; }
     if (t.dataset.colon) { (q.cols[t.dataset.colon] = q.cols[t.dataset.colon] || {}).off = !t.checked; saveCols(); changed(); return; }
     if (t.dataset.multi) { const arr = get(t.dataset.multi); const i = arr.indexOf(t.value); if (t.checked && i < 0) arr.push(t.value); if (!t.checked && i >= 0) arr.splice(i, 1); changed(); }
     if (t.id === 'appSel') {
@@ -457,6 +571,7 @@
     if (t.dataset.toggle) { const el = t.closest('.item'); el.classList.toggle('open'); if (el.classList.contains('open')) { const f = el.querySelector('input'); f && setTimeout(() => f.focus({ preventScroll: true }), 30); } return; }
     if (t.dataset.clear) { const r = q.rows.find(x => x.id === t.dataset.clear); ['cov', 'perkg', 'mat', 'lab', 'aps', 'qty', 'amt'].forEach(k => r[k] = ''); renderItems(r.id); changed(); return; }
     if (t.dataset.del) { q.rows = q.rows.filter(x => x.id !== t.dataset.del); renderItems(); changed(); return; }
+    if (t.id === 'bkAdd') { addPacks(); return; }
     if (t.id === 'resetCols') { q.cols = {}; saveCols(); renderForm(); document.querySelector('.colbox').open = true; changed(); return; }
     if (t.id === 'addRow') { const r = blankRow({ custom: true }); q.rows.push(r); renderItems(r.id); changed(); const el = document.querySelector(`.item[data-id="${r.id}"] input`); el && el.focus(); return; }
     if (t.dataset.mode) {

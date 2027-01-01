@@ -29,10 +29,10 @@
     { pad: 'designer', name: 'Floor Microcement (primer, base coat, top coat, sealer)', waste: 10,
       note: 'For floors only, not for walls.',
       parts: [
-        { name: 'Primer', unit: 'pack', sizes: [[2.5, 161.4]] },
+        { name: 'Primer', unit: 'pack', sizes: [[5, 322.8]] },
         { name: 'Base coat (1 coat)', unit: 'set', sizes: [[17, 144.5]] },
         { name: 'Top coat (2 coats)', unit: 'set', sizes: [[20, 73.2]] },
-        { name: 'Sealer', unit: 'pack', sizes: [[2.5, 161.4]] }
+        { name: 'Sealer', unit: 'pack', sizes: [[5, 322.8]] }
       ] },
 
     { pad: 'waterproofing', name: 'Terrace and Chajja Dampproof System', note: est, parts: [cmp, hwr, sds] },

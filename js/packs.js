@@ -1,5 +1,5 @@
 /* Pack sizes and coverage for the bucket calculator.
-   Copied from the "Amitek_Price_Master_All_Clients" sheet on 01-01-2027.
+   Copied from the "Amitek_Price_Master_All_Clients" sheet on 02-01-2027.
    When a pack or coverage changes in the sheet, change it here too.
    No prices are kept here, because anyone can open this website.
    sizes: [kg in one pack, sq ft that one pack covers] */
@@ -30,9 +30,9 @@
       note: 'For floors only, not for walls.',
       parts: [
         { name: 'Primer', unit: 'pack', sizes: [[5, 322.8]] },
-        { name: 'Base coat (1 coat)', unit: 'set', sizes: [[17, 144.5]] },
-        { name: 'Top coat (2 coats)', unit: 'set', sizes: [[20, 73.2]] },
-        { name: 'Sealer', unit: 'pack', sizes: [[5, 322.8]] }
+        { name: 'Base coat (2 coats)', unit: 'set', sizes: [[20, 73.2]] },
+        { name: 'Top coat (1 coat)', unit: 'set', sizes: [[17, 144.5]] },
+        { name: 'PU matt sealer', unit: 'set', sizes: [[5, 322.8]] }
       ] },
 
     { pad: 'waterproofing', name: 'Terrace and Chajja Dampproof System', note: est, parts: [cmp, hwr, sds] },
